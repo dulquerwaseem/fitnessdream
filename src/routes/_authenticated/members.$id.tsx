@@ -23,6 +23,7 @@ import { computeStatus } from "@/lib/member-status";
 import { normalizePhone, openWhatsApp, renderTemplate } from "@/lib/phone";
 import { downloadInvoicePdf, generateInvoicePdf, printInvoicePdf } from "@/lib/pdf";
 import { softDelete } from "@/lib/soft-delete";
+import { useTrainers } from "@/hooks/use-trainers";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { MoneyInput } from "@/components/money-input";
 import { MemberBiometricTab } from "@/components/member-biometric-tab";
@@ -54,6 +55,8 @@ const statusStyles: Record<string, string> = {
   frozen: "bg-muted text-muted-foreground border-border",
 };
 
+const UNASSIGNED = "__unassigned__";
+
 function MemberDetail() {
   const { id } = Route.useParams();
   const navigate = useNavigate();
@@ -75,10 +78,23 @@ function MemberDetail() {
     queryKey: ["plans-active"],
     queryFn: async () => (await supabase.from("plans").select("*").eq("active", true).order("duration_months")).data ?? [],
   });
-  const { data: trainers } = useQuery({
-    queryKey: ["trainers"],
-    queryFn: async () => (await supabase.from("staff").select("id, full_name").is("deleted_at", null).eq("active", true)).data ?? [],
+  const { data: trainers } = useTrainers();
+  // The member's current trainer, looked up with no active/role filter at all —
+  // so an assignment to someone now inactive (or never role "trainer") still
+  // resolves to a real name instead of silently disappearing.
+  const { data: assignedTrainer } = useQuery({
+    queryKey: ["member-trainer", m?.trainer_id],
+    enabled: !!m?.trainer_id,
+    queryFn: async () => (await supabase.from("staff").select("id, full_name, active, deleted_at").eq("id", m?.trainer_id as string).maybeSingle()).data,
   });
+  const trainerOptions = useMemo(() => {
+    const base = trainers ?? [];
+    if (m?.trainer_id && assignedTrainer && !base.some((t) => t.id === assignedTrainer.id)) {
+      return [...base, assignedTrainer];
+    }
+    return base;
+  }, [trainers, assignedTrainer, m?.trainer_id]);
+  const assignedTrainerInactive = !!assignedTrainer && (assignedTrainer.active === false || !!assignedTrainer.deleted_at);
   const { data: ptPackages } = useQuery({
     queryKey: ["pt-packages-active"],
     queryFn: async () => (await supabase.from("pt_packages").select("*").eq("active", true)).data ?? [],
@@ -251,6 +267,7 @@ function MemberDetail() {
       address: m.address ?? "",
       dob: m.dob ?? "",
       emergency_contact: m.emergency_contact ?? "",
+      trainer_id: m.trainer_id ?? "",
     });
     setEditOpen(true);
   };
@@ -264,6 +281,7 @@ function MemberDetail() {
       address: editForm.address || null,
       dob: editForm.dob || null,
       emergency_contact: editForm.emergency_contact || null,
+      trainer_id: editForm.trainer_id && editForm.trainer_id !== UNASSIGNED ? editForm.trainer_id : null,
     }).eq("id", id);
     if (error) return toast.error(error.message);
     toast.success("Details updated");
@@ -622,6 +640,7 @@ function MemberDetail() {
             <Stat label="Total fee" value={fmtCurrency(m.total_fee, currency)} />
             <Stat label="Amount paid" value={fmtCurrency(m.amount_paid, currency)} />
             <Stat label="Balance due" value={fmtCurrency(m.balance_due, currency)} tone={balanceDue > 0 ? "danger" : "success"} />
+            <Stat label="Trainer" value={m.trainer_id ? `${assignedTrainer?.full_name ?? "—"}${assignedTrainerInactive ? " (inactive)" : ""}` : "Unassigned"} />
           </div>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
@@ -963,6 +982,20 @@ function MemberDetail() {
               <div className="space-y-2 sm:col-span-2"><Label>Address</Label><Input value={editForm.address} onChange={e => setEditForm({ ...editForm, address: e.target.value })} /></div>
               <div className="space-y-2"><Label>Date of birth</Label><Input type="date" value={editForm.dob ?? ""} onChange={e => setEditForm({ ...editForm, dob: e.target.value })} /></div>
               <div className="space-y-2"><Label>Emergency contact</Label><Input value={editForm.emergency_contact} onChange={e => setEditForm({ ...editForm, emergency_contact: e.target.value })} /></div>
+              <div className="space-y-2 sm:col-span-2">
+                <Label>Trainer</Label>
+                <Select value={editForm.trainer_id || UNASSIGNED} onValueChange={(v) => setEditForm({ ...editForm, trainer_id: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
+                    {trainerOptions.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.full_name}{t.id === assignedTrainer?.id && assignedTrainerInactive ? " (inactive)" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
           )}
           <DialogFooter>

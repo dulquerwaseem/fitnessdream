@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useTrainers } from "@/hooks/use-trainers";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -66,10 +67,7 @@ function PTPage() {
     queryKey: ["members-brief"],
     queryFn: async () => (await supabase.from("members").select("id, full_name, phone").is("deleted_at", null).order("full_name")).data ?? [],
   });
-  const { data: trainers } = useQuery({
-    queryKey: ["trainers-active"],
-    queryFn: async () => (await supabase.from("staff").select("id, full_name").is("deleted_at", null).eq("active", true).eq("role_label", "trainer")).data ?? [],
-  });
+  const { data: trainers } = useTrainers();
   const { data: packages } = useQuery({
     queryKey: ["pt-packages"],
     queryFn: async () => (await supabase.from("pt_packages").select("*").eq("active", true)).data ?? [],

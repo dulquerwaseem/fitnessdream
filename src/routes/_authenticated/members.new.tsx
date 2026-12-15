@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useTrainers } from "@/hooks/use-trainers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +17,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 const searchSchema = z.object({ leadId: z.string().optional() });
+const UNASSIGNED = "__unassigned__";
 
 export const Route = createFileRoute("/_authenticated/members/new")({
   validateSearch: (s) => searchSchema.parse(s),
@@ -35,10 +37,7 @@ function NewMemberPage() {
     queryKey: ["plans-active"],
     queryFn: async () => (await supabase.from("plans").select("*").eq("active", true).order("duration_months")).data ?? [],
   });
-  const { data: trainers } = useQuery({
-    queryKey: ["trainers"],
-    queryFn: async () => (await supabase.from("staff").select("id, full_name").is("deleted_at", null).eq("active", true)).data ?? [],
-  });
+  const { data: trainers } = useTrainers();
   const { data: lead } = useQuery({
     queryKey: ["lead-for-convert", leadId],
     enabled: !!leadId,
@@ -108,7 +107,7 @@ function NewMemberPage() {
         start_date: form.start_date,
         expiry_date: expiry || addMonthsISO(form.start_date, 1 + form.bonus_months),
         bonus_months: form.bonus_months,
-        trainer_id: form.trainer_id || null,
+        trainer_id: form.trainer_id && form.trainer_id !== UNASSIGNED ? form.trainer_id : null,
         notes: form.notes || null,
       })
       .select("id")
@@ -203,7 +202,10 @@ function NewMemberPage() {
               <Label>Assigned trainer</Label>
               <Select value={form.trainer_id} onValueChange={(v) => set("trainer_id", v)}>
                 <SelectTrigger><SelectValue placeholder="Optional" /></SelectTrigger>
-                <SelectContent>{trainers?.map((t) => <SelectItem key={t.id} value={t.id}>{t.full_name}</SelectItem>)}</SelectContent>
+                <SelectContent>
+                  <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
+                  {trainers?.map((t) => <SelectItem key={t.id} value={t.id}>{t.full_name}</SelectItem>)}
+                </SelectContent>
               </Select>
             </div>
             <div className="space-y-2"><Label>Start date</Label><Input type="date" value={form.start_date} onChange={(e) => set("start_date", e.target.value)} /></div>

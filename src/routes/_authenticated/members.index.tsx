@@ -14,10 +14,14 @@ import { fmtCurrency, fmtDate, initials } from "@/lib/format";
 import { Plus, Search, Users } from "lucide-react";
 import { z } from "zod";
 import { useDebouncedValue } from "@/hooks/use-debounced";
+import { useTrainers } from "@/hooks/use-trainers";
 
 const searchSchema = z.object({
   status: z.enum(["all", "active", "expiring_soon", "expired", "frozen", "new_mtd"]).optional().catch("all"),
+  trainer: z.string().optional().catch(undefined),
 });
+
+const UNASSIGNED = "__unassigned__";
 
 export const Route = createFileRoute("/_authenticated/members/")({
   validateSearch: (s) => searchSchema.parse(s),
@@ -48,9 +52,11 @@ function MembersPage() {
   const debouncedQ = useDebouncedValue(q, 300);
 
   const status = (search.status ?? "all") as StatusFilter;
+  const trainerFilter = search.trainer ?? "all";
+  const { data: trainers } = useTrainers();
 
   const { data, isLoading } = useQuery({
-    queryKey: ["members-list", status, debouncedQ, sort],
+    queryKey: ["members-list", status, debouncedQ, sort, trainerFilter],
     queryFn: async () => {
       let query = supabase.from("members_with_status").select("*");
       if (status === "new_mtd") {
@@ -59,6 +65,11 @@ function MembersPage() {
         query = query.gte("created_at", monthStartTs);
       } else if (status !== "all") {
         query = query.eq("status", status);
+      }
+      if (trainerFilter === UNASSIGNED) {
+        query = query.is("trainer_id", null);
+      } else if (trainerFilter !== "all") {
+        query = query.eq("trainer_id", trainerFilter);
       }
       if (debouncedQ.trim()) {
         const term = `%${debouncedQ.trim()}%`;
@@ -95,7 +106,7 @@ function MembersPage() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input placeholder="Search name, phone, email…" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
         </div>
-        <Select value={status} onValueChange={(v) => navigate({ search: { status: v as StatusFilter } })}>
+        <Select value={status} onValueChange={(v) => navigate({ search: { ...search, status: v as StatusFilter } })}>
           <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All statuses</SelectItem>
@@ -104,6 +115,14 @@ function MembersPage() {
             <SelectItem value="expired">Expired</SelectItem>
             <SelectItem value="frozen">Frozen</SelectItem>
             <SelectItem value="new_mtd">New joins (this month)</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={trainerFilter} onValueChange={(v) => navigate({ search: { ...search, trainer: v === "all" ? undefined : v } })}>
+          <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All trainers</SelectItem>
+            <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
+            {trainers?.map((t) => <SelectItem key={t.id} value={t.id}>{t.full_name}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={sort} onValueChange={(v) => setSort(v as SortKey)}>
