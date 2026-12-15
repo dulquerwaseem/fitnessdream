@@ -2,7 +2,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { LogOut, UserCircle } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
-import { ThemeToggle } from "./theme-toggle";
 import { supabase } from "@/integrations/supabase/client";
 import {
   DropdownMenu,
@@ -29,7 +28,6 @@ export function AppTopbar() {
     <header className="sticky top-0 z-30 h-14 flex items-center gap-3 px-4 border-b bg-background">
       <SidebarTrigger />
       <div className="flex-1" />
-      <ThemeToggle />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="sm" className="gap-2">
