@@ -23,17 +23,16 @@ export type InvoicePdfInput = {
   amountPaid: number;
   notes?: string | null;
   terms?: string | null;
-  paymentMethods?: string[];
   periodStart?: string | null;
   periodEnd?: string | null;
-  paidCash?: number;
-  paidUpi?: number;
+  /** Mode -> total amount, e.g. {cash: 3000, upi: 2000}. Rendered as "Cash ₹3,000, UPI ₹2,000". */
+  paymentSplit?: Record<string, number>;
 };
 
 type InvoiceArgs = {
   invoice: {
     number: string; issued_at: string; subtotal: number; total: number; amount_paid: number; notes: string | null;
-    period_start?: string | null; period_end?: string | null; paid_cash?: number | string | null; paid_upi?: number | string | null;
+    period_start?: string | null; period_end?: string | null;
   };
   items: Array<{ description: string; qty: number; unit_price: number; amount: number }>;
   member: { full_name?: string; phone?: string } | null;
@@ -42,10 +41,41 @@ type InvoiceArgs = {
     email?: string | null; currency_symbol?: string; invoice_terms?: string | null;
     gst_number?: string | null; gst_rate?: number | string | null;
   } | null | undefined;
-  paymentMethods?: string[];
+  paymentSplit?: Record<string, number>;
 };
 
-function toPdfInput(args: InvoiceArgs): InvoicePdfInput {
+/**
+ * Builds the mode -> amount breakdown shown on the PDF/receipt, from the
+ * invoice's actual `payments` rows (accurate even across multiple part
+ * payments in different modes, over however many visits). Falls back to the
+ * invoice's original paid_cash/paid_upi snapshot only when there are no
+ * payment rows at all — e.g. very old invoices recorded before the
+ * `payments` table tracked this per invoice.
+ */
+export function buildPaymentSplit(
+  payments: Array<{ mode: string; amount: number | string | null }>,
+  invoice?: { paid_cash?: number | string | null; paid_upi?: number | string | null } | null,
+): Record<string, number> {
+  const split: Record<string, number> = {};
+  for (const p of payments) {
+    const amt = Number(p.amount ?? 0);
+    if (amt <= 0) continue;
+    split[p.mode] = round2((split[p.mode] ?? 0) + amt);
+  }
+  if (Object.keys(split).length > 0) return split;
+
+  const cash = Number(invoice?.paid_cash ?? 0);
+  const upi = Number(invoice?.paid_upi ?? 0);
+  if (cash > 0) split.cash = cash;
+  if (upi > 0) split.upi = upi;
+  return split;
+}
+
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+export function toPdfInput(args: InvoiceArgs): InvoicePdfInput {
   return {
     gymName: args.gym?.name ?? "Fitness Dream",
     gymTagline: args.gym?.tagline ?? null,
@@ -65,11 +95,9 @@ function toPdfInput(args: InvoiceArgs): InvoicePdfInput {
     amountPaid: Number(args.invoice.amount_paid),
     notes: args.invoice.notes,
     terms: args.gym?.invoice_terms ?? null,
-    paymentMethods: args.paymentMethods,
     periodStart: args.invoice.period_start ?? null,
     periodEnd: args.invoice.period_end ?? null,
-    paidCash: Number(args.invoice.paid_cash ?? 0),
-    paidUpi: Number(args.invoice.paid_upi ?? 0),
+    paymentSplit: args.paymentSplit,
   };
 }
 
@@ -326,10 +354,7 @@ export function generateInvoicePdf(inv: InvoicePdfInput): jsPDF {
   const cardW = 250;
   const cardX = pw - M - cardW;
   const cardY = afterY + 18;
-  const splitRows: Array<[string, number]> = [];
-  if ((inv.paidCash ?? 0) > 0) splitRows.push(["Paid via Cash", inv.paidCash!]);
-  if ((inv.paidUpi ?? 0) > 0) splitRows.push(["Paid via UPI", inv.paidUpi!]);
-  const cardH = 150 + splitRows.length * 17;
+  const cardH = 150;
 
   doc.setFillColor(...CARD_BG);
   doc.setDrawColor(...HAIRLINE);
@@ -359,7 +384,6 @@ export function generateInvoicePdf(inv: InvoicePdfInput): jsPDF {
   totalRow("Total (incl. GST)", cur(inv.total), true);
   ty += 17;
   totalRow("Amount paid", cur(inv.amountPaid));
-  for (const [l, v] of splitRows) { ty += 17; totalRow(l, cur(v)); }
 
   ty += 10;
   doc.setDrawColor(...HAIRLINE);
@@ -391,9 +415,10 @@ export function generateInvoicePdf(inv: InvoicePdfInput): jsPDF {
     doc.text(noteLines, M, sideY + 12);
     sideY += 14 + noteLines.length * 11;
   }
-  if (inv.paymentMethods && inv.paymentMethods.length) {
+  const splitEntries = Object.entries(inv.paymentSplit ?? {}).filter(([, amt]) => (amt ?? 0) > 0);
+  if (splitEntries.length) {
     const labelMap: Record<string, string> = { cash: "Cash", upi: "UPI", card: "Card", bank_transfer: "Bank Transfer", other: "Other", unknown: "Other" };
-    const uniq = Array.from(new Set(inv.paymentMethods.map(m => labelMap[m] ?? m)));
+    const parts = splitEntries.map(([mode, amt]) => `${labelMap[mode] ?? mode} ${cur(amt)}`);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
     doc.setTextColor(...MUTED);
@@ -401,7 +426,8 @@ export function generateInvoicePdf(inv: InvoicePdfInput): jsPDF {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     doc.setTextColor(...INK);
-    doc.text(uniq.join(", "), M, sideY + 12);
+    const lines = doc.splitTextToSize(parts.join(", "), sideMaxW);
+    doc.text(lines, M, sideY + 12);
   }
 
   // ---------- Terms & Conditions (flows right after totals) ----------

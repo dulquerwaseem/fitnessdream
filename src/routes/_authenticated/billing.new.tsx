@@ -10,7 +10,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/page-header";
 import { MoneyInput } from "@/components/money-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useSplitPayment, SplitPaymentFields, splitMismatch } from "@/components/split-payment";
 import { fmtCurrency, gstSplit } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { Trash2, Plus } from "lucide-react";
 import { toast } from "sonner";
 
@@ -36,7 +38,7 @@ function NewInvoicePage() {
   const [memberId, setMemberId] = useState("");
   const [lines, setLines] = useState<Line[]>([{ description: "Membership", qty: 1, unit_price: 0 }]);
   const [amountPaid, setAmountPaid] = useState(0);
-  const [payMode, setPayMode] = useState<"cash" | "upi" | "card" | "bank_transfer" | "other">("cash");
+  const split = useSplitPayment();
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -45,11 +47,13 @@ function NewInvoicePage() {
 
   const save = async () => {
     if (subtotal <= 0) return toast.error("Add at least one line");
+    if (amountPaid > 0 && splitMismatch(split.entered, amountPaid)) return toast.error("Cash + UPI + Card must add up to the amount paid");
     setSaving(true);
     const status = amountPaid <= 0 ? "unpaid" : amountPaid >= subtotal ? "paid" : "partial";
     const { data: inv, error } = await supabase.from("invoices").insert({
       member_id: memberId || null,
       subtotal, total: subtotal, amount_paid: amountPaid, status, notes: notes || null,
+      paid_cash: split.cash, paid_upi: split.upi,
     }).select("id").single();
     if (error || !inv) { setSaving(false); return toast.error(error?.message ?? "Failed"); }
 
@@ -57,7 +61,8 @@ function NewInvoicePage() {
       lines.map(l => ({ invoice_id: inv.id, description: l.description, qty: l.qty, unit_price: l.unit_price, amount: l.qty * l.unit_price }))
     );
     if (amountPaid > 0) {
-      await supabase.from("payments").insert({ member_id: memberId || null, invoice_id: inv.id, amount: amountPaid, mode: payMode });
+      const rows = split.rows({ member_id: memberId || null, invoice_id: inv.id });
+      if (rows.length) await supabase.from("payments").insert(rows);
     }
     toast.success("Invoice created");
     navigate({ to: "/billing/$id", params: { id: inv.id } });
@@ -109,28 +114,20 @@ function NewInvoicePage() {
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2"><Label>Amount paid now</Label><MoneyInput value={amountPaid} onChange={setAmountPaid} /></div>
-            <div className="space-y-2">
-              <Label>Payment method</Label>
-              <Select value={payMode} onValueChange={(v) => setPayMode(v as typeof payMode)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="cash">Cash</SelectItem>
-                  <SelectItem value="upi">UPI</SelectItem>
-                  <SelectItem value="card">Card</SelectItem>
-                  <SelectItem value="bank_transfer">Bank transfer</SelectItem>
-                  <SelectItem value="other">Other</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+          <div className="space-y-2"><Label>Amount paid now</Label><MoneyInput value={amountPaid} onChange={setAmountPaid} /></div>
+          <div className="space-y-2">
+            <Label>Split by payment method</Label>
+            <SplitPaymentFields split={split} />
+            <p className={cn("text-xs", amountPaid > 0 && splitMismatch(split.entered, amountPaid) ? "text-destructive" : "text-muted-foreground")}>
+              Entered {fmtCurrency(split.entered)} of {fmtCurrency(amountPaid)}, remaining {fmtCurrency(amountPaid - split.entered)}
+            </p>
           </div>
           <div className="space-y-2"><Label>Notes</Label><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
         </CardContent>
       </Card>
       <div className="flex justify-end gap-2 mt-6">
         <Button variant="outline" onClick={() => navigate({ to: "/billing" })}>Cancel</Button>
-        <Button className="gradient-primary text-primary-foreground" onClick={save} disabled={saving}>{saving ? "Saving…" : "Create invoice"}</Button>
+        <Button className="gradient-primary text-primary-foreground" onClick={save} disabled={saving || (amountPaid > 0 && splitMismatch(split.entered, amountPaid))}>{saving ? "Saving…" : "Create invoice"}</Button>
       </div>
     </div>
   );

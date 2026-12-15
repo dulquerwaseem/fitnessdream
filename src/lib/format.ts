@@ -36,6 +36,12 @@ export function addMonthsISO(startISO: string, months: number): string {
   return localISO(d);
 }
 
+export function addDaysISO(startISO: string, days: number): string {
+  const d = new Date(startISO);
+  d.setDate(d.getDate() + days);
+  return localISO(d);
+}
+
 export function todayISO(): string {
   return localISO();
 }

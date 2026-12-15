@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/page-header";
 import { MoneyInput } from "@/components/money-input";
 import { normalizePhone } from "@/lib/phone";
 import { addMonthsISO, fmtCurrency, todayISO } from "@/lib/format";
+import { useSplitPayment, SplitPaymentFields } from "@/components/split-payment";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -53,14 +54,13 @@ function NewMemberPage() {
     emergency_contact: "",
     plan_id: "",
     total_fee: 0,
-    paid_cash: 0,
-    paid_upi: 0,
     bonus_months: 0,
     start_date: todayISO(),
     trainer_id: "",
     notes: "",
   });
   const [saving, setSaving] = useState(false);
+  const split = useSplitPayment();
 
   useEffect(() => {
     if (lead) {
@@ -77,7 +77,8 @@ function NewMemberPage() {
 
   const chosenPlan = plans?.find((p) => p.id === form.plan_id);
   const expiry = chosenPlan && form.start_date ? addMonthsISO(form.start_date, chosenPlan.duration_months + form.bonus_months) : "";
-  const amountPaid = Number(form.paid_cash) + Number(form.paid_upi);
+  const amountPaid = split.entered;
+  const overpaid = amountPaid > Number(form.total_fee) + 0.004;
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -85,6 +86,10 @@ function NewMemberPage() {
     e.preventDefault();
     if (!form.full_name.trim() || !form.phone.trim()) {
       toast.error("Name and phone are required");
+      return;
+    }
+    if (overpaid) {
+      toast.error("Amount paid cannot exceed the total fee");
       return;
     }
     setSaving(true);
@@ -131,8 +136,8 @@ function NewMemberPage() {
           notes: `Membership: ${chosenPlan?.name ?? "custom"}${form.bonus_months ? ` (+${form.bonus_months} bonus month${form.bonus_months > 1 ? "s" : ""})` : ""}`,
           period_start: form.start_date,
           period_end: expiry || addMonthsISO(form.start_date, 1 + form.bonus_months),
-          paid_cash: Number(form.paid_cash),
-          paid_upi: Number(form.paid_upi),
+          paid_cash: split.cash,
+          paid_upi: split.upi,
         })
         .select("id")
         .single();
@@ -145,10 +150,7 @@ function NewMemberPage() {
           amount: Number(form.total_fee),
         });
       }
-      const payRows = [
-        ...(form.paid_cash > 0 ? [{ member_id: member.id, invoice_id: inv?.id ?? null, amount: Number(form.paid_cash), mode: "cash" as const }] : []),
-        ...(form.paid_upi > 0 ? [{ member_id: member.id, invoice_id: inv?.id ?? null, amount: Number(form.paid_upi), mode: "upi" as const }] : []),
-      ];
+      const payRows = split.rows({ member_id: member.id, invoice_id: inv?.id ?? null });
       if (payRows.length) await supabase.from("payments").insert(payRows);
     }
 
@@ -220,19 +222,21 @@ function NewMemberPage() {
             </div>
             <div className="space-y-2"><Label>End date (auto)</Label><Input value={expiry} readOnly className="bg-muted/50" /></div>
             <div className="space-y-2 sm:col-span-2"><Label>Total plan fee</Label><MoneyInput step="0.01" value={form.total_fee} onChange={(v) => set("total_fee", v)} /></div>
-            <div className="space-y-2"><Label>Amount paid in Cash (INR)</Label><MoneyInput step="0.01" value={form.paid_cash} onChange={(v) => set("paid_cash", v)} /></div>
-            <div className="space-y-2"><Label>Amount paid via UPI (INR)</Label><MoneyInput step="0.01" value={form.paid_upi} onChange={(v) => set("paid_upi", v)} /></div>
-            <div className="sm:col-span-2 flex items-center justify-between text-sm border-t pt-3">
-              <span className="text-muted-foreground">Amount paid now</span>
-              <span className="font-semibold tabular-nums">{fmtCurrency(amountPaid)}</span>
+            <div className="space-y-2 sm:col-span-2">
+              <Label>Amount paid now</Label>
+              <SplitPaymentFields split={split} />
             </div>
+            <p className={`sm:col-span-2 text-xs border-t pt-3 ${overpaid ? "text-destructive" : "text-muted-foreground"}`}>
+              Paid {fmtCurrency(amountPaid)} of {fmtCurrency(form.total_fee)}, balance {fmtCurrency(Math.max(0, Number(form.total_fee) - amountPaid))}
+              {overpaid ? " — amount paid cannot exceed the total fee" : ""}
+            </p>
             <div className="space-y-2 sm:col-span-2"><Label>Notes</Label><Textarea value={form.notes} onChange={(e) => set("notes", e.target.value)} /></div>
           </CardContent>
         </Card>
 
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={() => navigate({ to: "/members" })}>Cancel</Button>
-          <Button type="submit" className="gradient-primary text-primary-foreground" disabled={saving}>{saving ? "Saving…" : "Create member"}</Button>
+          <Button type="submit" className="gradient-primary text-primary-foreground" disabled={saving || overpaid}>{saving ? "Saving…" : "Create member"}</Button>
         </div>
       </form>
     </div>

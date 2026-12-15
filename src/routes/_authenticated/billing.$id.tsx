@@ -11,9 +11,10 @@ import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/page-header";
 import { MoneyInput } from "@/components/money-input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fmtCurrency, fmtDate, fmtDateTime, gstSplit } from "@/lib/format";
-import { downloadInvoicePdf, printInvoicePdf, shareInvoicePdfFile } from "@/lib/pdf";
+import { buildPaymentSplit, downloadInvoicePdf, printInvoicePdf, shareInvoicePdfFile } from "@/lib/pdf";
+import { useSplitPayment, SplitPaymentFields, splitMismatch } from "@/components/split-payment";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { ArrowLeft, Download, Plus, Printer, Send } from "lucide-react";
 
@@ -28,7 +29,7 @@ function InvoiceDetail() {
   const qc = useQueryClient();
   const [payOpen, setPayOpen] = useState(false);
   const [payAmt, setPayAmt] = useState(0);
-  const [payMode, setPayMode] = useState("cash");
+  const paySplit = useSplitPayment();
 
   const { data: inv, isLoading } = useQuery({
     queryKey: ["invoice", id],
@@ -52,9 +53,12 @@ function InvoiceDetail() {
 
   const recordPayment = async () => {
     if (payAmt <= 0) return toast.error("Enter amount");
+    if (splitMismatch(paySplit.entered, payAmt)) return toast.error("Cash + UPI + Card must add up to the amount paid");
+    const rows = paySplit.rows({ invoice_id: id, member_id: inv.member_id });
+    if (!rows.length) return toast.error("Enter at least one amount");
     const newPaid = Number(inv.amount_paid) + payAmt;
     const status = newPaid <= 0 ? "unpaid" : newPaid >= Number(inv.total) ? "paid" : "partial";
-    await supabase.from("payments").insert({ invoice_id: id, member_id: inv.member_id, amount: payAmt, mode: payMode as "cash" | "upi" | "card" | "bank_transfer" | "other" | "unknown" });
+    await supabase.from("payments").insert(rows);
     await supabase.from("invoices").update({ amount_paid: newPaid, status }).eq("id", id);
     if (inv.member_id) {
       const { data: mem } = await supabase.from("members").select("amount_paid, total_fee").eq("id", inv.member_id).maybeSingle();
@@ -64,7 +68,7 @@ function InvoiceDetail() {
       }
     }
     toast.success("Payment recorded");
-    setPayOpen(false); setPayAmt(0);
+    setPayOpen(false); setPayAmt(0); paySplit.reset();
     qc.invalidateQueries();
   };
 
@@ -80,11 +84,11 @@ function InvoiceDetail() {
         description={`Issued ${fmtDate(inv.issued_at)}`}
         actions={
           <>
-            <Button variant="outline" onClick={() => printInvoicePdf({ invoice: inv, items, member, gym, paymentMethods: (pays ?? []).map(p => p.mode) })}>
+            <Button variant="outline" onClick={() => printInvoicePdf({ invoice: inv, items, member, gym, paymentSplit: buildPaymentSplit(pays ?? [], inv) })}>
               <Printer className="h-4 w-4 mr-1" /> Print
             </Button>
             <Button variant="outline" onClick={async () => {
-              const args = { invoice: inv, items, member, gym, paymentMethods: (pays ?? []).map(p => p.mode) };
+              const args = { invoice: inv, items, member, gym, paymentSplit: buildPaymentSplit(pays ?? [], inv) };
               const shared = await shareInvoicePdfFile(args);
               if (!shared) {
                 downloadInvoicePdf(args);
@@ -102,23 +106,18 @@ function InvoiceDetail() {
                   <DialogHeader><DialogTitle>Record payment</DialogTitle></DialogHeader>
                   <div className="space-y-4">
                     <div className="space-y-1"><Label>Amount</Label><MoneyInput value={payAmt} onChange={setPayAmt} /></div>
-                    <div className="space-y-1"><Label>Mode</Label>
-                      <Select value={payMode} onValueChange={setPayMode}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="cash">Cash</SelectItem>
-                          <SelectItem value="upi">UPI</SelectItem>
-                          <SelectItem value="card">Card</SelectItem>
-                          <SelectItem value="bank_transfer">Bank transfer</SelectItem>
-                          <SelectItem value="other">Other</SelectItem>
-                        </SelectContent>
-                      </Select>
+                    <div className="space-y-1">
+                      <Label>Split by payment method</Label>
+                      <SplitPaymentFields split={paySplit} />
+                      <p className={cn("text-xs", splitMismatch(paySplit.entered, payAmt) ? "text-destructive" : "text-muted-foreground")}>
+                        Entered {fmtCurrency(paySplit.entered)} of {fmtCurrency(payAmt)}, remaining {fmtCurrency(payAmt - paySplit.entered)}
+                      </p>
                     </div>
                     <p className="text-xs text-muted-foreground">Outstanding: {fmtCurrency(balance)}</p>
                   </div>
                   <DialogFooter>
                     <Button variant="outline" onClick={() => setPayOpen(false)}>Cancel</Button>
-                    <Button className="gradient-primary text-primary-foreground" onClick={recordPayment}>Save</Button>
+                    <Button className="gradient-primary text-primary-foreground" disabled={splitMismatch(paySplit.entered, payAmt)} onClick={recordPayment}>Save</Button>
                   </DialogFooter>
                 </DialogContent>
               </Dialog>

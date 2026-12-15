@@ -18,10 +18,11 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
-import { fmtCurrency, fmtDate, fmtDateTime, initials, addMonthsISO, todayISO, localISO } from "@/lib/format";
+import { fmtCurrency, fmtDate, fmtDateTime, initials, addMonthsISO, addDaysISO, todayISO, localISO } from "@/lib/format";
 import { computeStatus } from "@/lib/member-status";
 import { normalizePhone, openWhatsApp, renderTemplate } from "@/lib/phone";
-import { downloadInvoicePdf, generateInvoicePdf, printInvoicePdf } from "@/lib/pdf";
+import { buildPaymentSplit, downloadInvoicePdf, generateInvoicePdf, printInvoicePdf, toPdfInput } from "@/lib/pdf";
+import { splitMismatch, useSplitPayment, SplitPaymentFields } from "@/components/split-payment";
 import { softDelete } from "@/lib/soft-delete";
 import { useTrainers } from "@/hooks/use-trainers";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
@@ -125,9 +126,8 @@ function MemberDetail() {
   const [renewOpen, setRenewOpen] = useState(false);
   const [renewPlan, setRenewPlan] = useState("");
   const [renewTotal, setRenewTotal] = useState(0);
-  const [renewCash, setRenewCash] = useState(0);
-  const [renewUpi, setRenewUpi] = useState(0);
-  const renewPaid = renewCash + renewUpi;
+  const renewSplit = useSplitPayment();
+  const renewPaid = renewSplit.entered;
   const [renewMode, setRenewMode] = useState<"today" | "extend" | "custom">("today");
   const [renewCustomDate, setRenewCustomDate] = useState<Date | undefined>(undefined);
   const [renewBonus, setRenewBonus] = useState(0);
@@ -142,7 +142,7 @@ function MemberDetail() {
   const [payOpen, setPayOpen] = useState(false);
   const [payInvoiceId, setPayInvoiceId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState(0);
-  const [payMode, setPayMode] = useState<"cash" | "card" | "upi" | "bank_transfer" | "other">("cash");
+  const paySplit = useSplitPayment();
   const [payDate, setPayDate] = useState<string>(todayISO());
 
   const [invOpen, setInvOpen] = useState(false);
@@ -154,7 +154,7 @@ function MemberDetail() {
   const [ptTrainer, setPtTrainer] = useState("");
   const [ptTotal, setPtTotal] = useState(0);
   const [ptPaid, setPtPaid] = useState(0);
-  const [ptPayMode, setPtPayMode] = useState<"cash" | "card" | "upi" | "bank_transfer" | "other">("cash");
+  const ptSplit = useSplitPayment();
 
   const [msgOpen, setMsgOpen] = useState(false);
   const [msgTemplateKey, setMsgTemplateKey] = useState<string>("");
@@ -223,6 +223,7 @@ function MemberDetail() {
     const total = Number(renewTotal);
     const paid = Number(renewPaid);
     if (total <= 0) return toast.error("Enter total fee");
+    if (paid > total + 0.004) return toast.error("Amount paid cannot exceed the plan fee");
     const balance = Math.max(0, total - paid);
 
     await supabase.from("members").update({
@@ -242,20 +243,18 @@ function MemberDetail() {
       status: paid <= 0 ? "unpaid" : paid >= total ? "paid" : "partial",
       notes: `Renewal: ${plan.name}${renewBonus ? ` (+${renewBonus} bonus month${renewBonus > 1 ? "s" : ""})` : ""}`,
       period_start: renewMode === "extend" ? baseDate : start, period_end: expiry,
-      paid_cash: renewCash, paid_upi: renewUpi,
+      paid_cash: renewSplit.cash, paid_upi: renewSplit.upi,
     }).select("id").single();
     if (inv) {
       await supabase.from("invoice_items").insert({
         invoice_id: inv.id, description: `Renewal — ${plan.name}`, qty: 1, unit_price: total, amount: total,
       });
     }
-    const payRows = [
-      ...(renewCash > 0 ? [{ member_id: id, invoice_id: inv?.id ?? null, amount: renewCash, mode: "cash" as const }] : []),
-      ...(renewUpi > 0 ? [{ member_id: id, invoice_id: inv?.id ?? null, amount: renewUpi, mode: "upi" as const }] : []),
-    ];
+    const payRows = renewSplit.rows({ member_id: id, invoice_id: inv?.id ?? null });
     if (payRows.length) await supabase.from("payments").insert(payRows);
     toast.success("Membership renewed");
     setRenewOpen(false);
+    renewSplit.reset();
     qc.invalidateQueries();
   };
 
@@ -292,24 +291,25 @@ function MemberDetail() {
   const openPayForInvoice = (inv: any) => {
     setPayInvoiceId(inv.id);
     setPayAmount(Math.max(0, Number(inv.total) - Number(inv.amount_paid)));
-    setPayMode("cash");
+    paySplit.reset();
     setPayDate(todayISO());
     setPayOpen(true);
   };
   const openPayGeneric = () => {
     setPayInvoiceId(null);
     setPayAmount(balanceDue);
-    setPayMode("cash");
+    paySplit.reset();
     setPayDate(todayISO());
     setPayOpen(true);
   };
   const savePayment = async () => {
     const amount = Number(payAmount);
     if (!amount || amount <= 0) return toast.error("Enter an amount");
+    if (splitMismatch(paySplit.entered, amount)) return toast.error("Cash + UPI + Card must add up to the amount paid");
     const paidAt = new Date(payDate + "T" + new Date().toISOString().slice(11, 19)).toISOString();
-    const { error } = await supabase.from("payments").insert({
-      member_id: id, invoice_id: payInvoiceId, amount, mode: payMode, paid_at: paidAt,
-    });
+    const rows = paySplit.rows({ member_id: id, invoice_id: payInvoiceId, paid_at: paidAt });
+    if (!rows.length) return toast.error("Enter at least one amount");
+    const { error } = await supabase.from("payments").insert(rows);
     if (error) return toast.error(error.message);
 
     if (payInvoiceId) {
@@ -327,6 +327,7 @@ function MemberDetail() {
 
     toast.success("Payment recorded");
     setPayOpen(false);
+    paySplit.reset();
     qc.invalidateQueries();
   };
 
@@ -354,7 +355,7 @@ function MemberDetail() {
     const [{ data: inv }, { data: items }, { data: invPays }] = await Promise.all([
       supabase.from("invoices").select("*").eq("id", invId).single(),
       supabase.from("invoice_items").select("*").eq("invoice_id", invId),
-      supabase.from("payments").select("mode").eq("invoice_id", invId).is("deleted_at", null),
+      supabase.from("payments").select("mode, amount").eq("invoice_id", invId).is("deleted_at", null),
     ]);
     if (!inv) return;
     downloadInvoicePdf({
@@ -362,7 +363,7 @@ function MemberDetail() {
       items: (items ?? []) as any,
       member: { full_name: m.full_name ?? undefined, phone: m.phone ?? undefined },
       gym: gym as any,
-      paymentMethods: (invPays ?? []).map(p => p.mode as string),
+      paymentSplit: buildPaymentSplit(invPays ?? [], inv),
     });
   };
 
@@ -370,7 +371,7 @@ function MemberDetail() {
     const [{ data: inv }, { data: items }, { data: invPays }] = await Promise.all([
       supabase.from("invoices").select("*").eq("id", invId).single(),
       supabase.from("invoice_items").select("*").eq("invoice_id", invId),
-      supabase.from("payments").select("mode").eq("invoice_id", invId).is("deleted_at", null),
+      supabase.from("payments").select("mode, amount").eq("invoice_id", invId).is("deleted_at", null),
     ]);
     if (!inv) return;
     printInvoicePdf({
@@ -378,7 +379,7 @@ function MemberDetail() {
       items: (items ?? []) as any,
       member: { full_name: m.full_name ?? undefined, phone: m.phone ?? undefined },
       gym: gym as any,
-      paymentMethods: (invPays ?? []).map(p => p.mode as string),
+      paymentSplit: buildPaymentSplit(invPays ?? [], inv),
     });
   };
 
@@ -388,14 +389,14 @@ function MemberDetail() {
     try {
       const [{ data: items }, { data: invPays }] = await Promise.all([
         supabase.from("invoice_items").select("*").eq("invoice_id", inv.id),
-        supabase.from("payments").select("mode").eq("invoice_id", inv.id).is("deleted_at", null),
+        supabase.from("payments").select("mode, amount").eq("invoice_id", inv.id).is("deleted_at", null),
       ]);
       const shareArgs = {
         invoice: inv,
         items: (items ?? []) as any,
         member: { full_name: m.full_name ?? undefined, phone: m.phone ?? undefined },
         gym: gym as any,
-        paymentMethods: (invPays ?? []).map(p => p.mode as string),
+        paymentSplit: buildPaymentSplit(invPays ?? [], inv),
       };
       const { shareInvoicePdfFile } = await import("@/lib/pdf");
       const shared = await shareInvoicePdfFile(shareArgs);
@@ -406,32 +407,7 @@ function MemberDetail() {
         }).then(() => qc.invalidateQueries({ queryKey: ["member-messages", id] }));
         return;
       }
-      const { generateInvoicePdf } = await import("@/lib/pdf");
-      const doc = generateInvoicePdf({
-        gymName: gym?.name ?? "Fitness Dream",
-        gymTagline: (gym as any)?.tagline ?? null,
-        gymAddress: gym?.address ?? null,
-        gymPhone: gym?.phone ?? null,
-        gymEmail: (gym as any)?.email ?? null,
-        currencySymbol: gym?.currency_symbol ?? "₹",
-        number: inv.number,
-        issuedAt: inv.issued_at,
-        memberName: m.full_name ?? "Walk-in",
-        memberPhone: m.phone ?? null,
-        items: (items ?? []) as any,
-        subtotal: Number(inv.subtotal),
-        total: Number(inv.total),
-        amountPaid: Number(inv.amount_paid),
-        notes: inv.notes,
-        terms: (gym as any)?.invoice_terms ?? null,
-        paymentMethods: (invPays ?? []).map(p => p.mode as string),
-        gymGst: (gym as any)?.gst_number ?? null,
-        gstRate: (gym as any)?.gst_rate != null ? Number((gym as any).gst_rate) : 18,
-        periodStart: inv.period_start ?? null,
-        periodEnd: inv.period_end ?? null,
-        paidCash: Number(inv.paid_cash ?? 0),
-        paidUpi: Number(inv.paid_upi ?? 0),
-      });
+      const doc = generateInvoicePdf(toPdfInput(shareArgs));
       const blob = doc.output("blob");
       const path = `${id}/invoice-${inv.number}.pdf`;
       const up = await supabase.storage.from("invoices").upload(path, blob, {
@@ -480,6 +456,7 @@ function MemberDetail() {
     const total = Number(ptTotal);
     const paid = Number(ptPaid);
     if (total <= 0) return toast.error("Enter total fee");
+    if (paid > 0 && splitMismatch(ptSplit.entered, paid)) return toast.error("Cash + UPI + Card must add up to the amount paid");
     const { data: inv } = await supabase.from("invoices").insert({
       member_id: id, subtotal: total, total, amount_paid: paid,
       status: paid <= 0 ? "unpaid" : paid >= total ? "paid" : "partial",
@@ -489,10 +466,13 @@ function MemberDetail() {
       await supabase.from("invoice_items").insert({
         invoice_id: inv.id, description: `PT — ${pkg.name}`, qty: 1, unit_price: total, amount: total,
       });
-      if (paid > 0) await supabase.from("payments").insert({ member_id: id, invoice_id: inv.id, amount: paid, mode: ptPayMode });
+      if (paid > 0) {
+        const rows = ptSplit.rows({ member_id: id, invoice_id: inv.id });
+        if (rows.length) await supabase.from("payments").insert(rows);
+      }
     }
     toast.success("PT package added");
-    setPtOpen(false); setPtPkg(""); setPtTrainer(""); setPtTotal(0); setPtPaid(0); setPtPayMode("cash");
+    setPtOpen(false); setPtPkg(""); setPtTrainer(""); setPtTotal(0); setPtPaid(0); ptSplit.reset();
     qc.invalidateQueries();
   };
 
@@ -603,7 +583,7 @@ function MemberDetail() {
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" className="gradient-primary text-primary-foreground" onClick={() => { setRenewPlan(""); setRenewCash(0); setRenewUpi(0); setRenewBonus(0); setRenewCustomDate(undefined); setRenewMode("today"); setRenewOpen(true); }}>
+              <Button size="sm" className="gradient-primary text-primary-foreground" onClick={() => { setRenewPlan(""); renewSplit.reset(); setRenewBonus(0); setRenewCustomDate(undefined); setRenewMode("today"); setRenewOpen(true); }}>
                 <RefreshCcw className="h-3.5 w-3.5 mr-1" /> Renew
               </Button>
               <Button size="sm" variant="outline" onClick={openPayGeneric}><Plus className="h-3.5 w-3.5 mr-1" /> Add payment</Button>
@@ -919,18 +899,18 @@ function MemberDetail() {
               })()}
             </div>
             <div className="space-y-2"><Label>Total plan fee</Label><MoneyInput value={renewTotal} onChange={setRenewTotal} /></div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2"><Label>Amount paid in Cash (INR)</Label><MoneyInput value={renewCash} onChange={setRenewCash} /></div>
-              <div className="space-y-2"><Label>Amount paid via UPI (INR)</Label><MoneyInput value={renewUpi} onChange={setRenewUpi} /></div>
+            <div className="space-y-2">
+              <Label>Amount paid now</Label>
+              <SplitPaymentFields split={renewSplit} />
             </div>
-            <div className="flex items-center justify-between text-sm border-t pt-3">
-              <span className="text-muted-foreground">Amount paid now</span>
-              <span className="font-semibold tabular-nums">{fmtCurrency(renewPaid)}</span>
-            </div>
+            <p className={cn("text-xs border-t pt-3", renewSplit.entered > Number(renewTotal) + 0.004 ? "text-destructive" : "text-muted-foreground")}>
+              Paid {fmtCurrency(renewPaid)} of {fmtCurrency(renewTotal)}, balance {fmtCurrency(Math.max(0, Number(renewTotal) - renewPaid))}
+              {renewSplit.entered > Number(renewTotal) + 0.004 ? " — amount paid cannot exceed the plan fee" : ""}
+            </p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRenewOpen(false)}>Cancel</Button>
-            <Button className="gradient-primary text-primary-foreground" onClick={handleRenew}>Renew</Button>
+            <Button className="gradient-primary text-primary-foreground" disabled={renewSplit.entered > Number(renewTotal) + 0.004} onClick={handleRenew}>Renew</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -956,9 +936,16 @@ function MemberDetail() {
               className={cn("p-3 pointer-events-auto")}
             />
             {freezeDate ? (
-              <p className="text-sm text-muted-foreground">
-                Frozen until {fmtDate(localISO(freezeDate))} · {freezeDays} day{freezeDays === 1 ? "" : "s"} frozen
-              </p>
+              <div className="space-y-1 text-center">
+                <p className="text-sm text-muted-foreground">
+                  Frozen until {fmtDate(localISO(freezeDate))} · {freezeDays} day{freezeDays === 1 ? "" : "s"} frozen
+                </p>
+                {m.expiry_date && freezeDays != null ? (
+                  <p className="text-xs text-muted-foreground">
+                    Expiry will extend from {fmtDate(m.expiry_date)} to {fmtDate(addDaysISO(m.expiry_date, freezeDays))} when unfrozen
+                  </p>
+                ) : null}
+              </div>
             ) : (
               <p className="text-sm text-muted-foreground">Select a date to see how many days this freezes the membership.</p>
             )}
@@ -1012,23 +999,17 @@ function MemberDetail() {
           <div className="grid gap-3">
             <div className="space-y-2"><Label>Amount</Label><MoneyInput value={payAmount} onChange={setPayAmount} /></div>
             <div className="space-y-2">
-              <Label>Payment method</Label>
-              <Select value={payMode} onValueChange={(v) => setPayMode(v as any)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="cash">Cash</SelectItem>
-                  <SelectItem value="upi">UPI</SelectItem>
-                  <SelectItem value="card">Card</SelectItem>
-                  <SelectItem value="bank_transfer">Bank transfer</SelectItem>
-                  <SelectItem value="other">Other</SelectItem>
-                </SelectContent>
-              </Select>
+              <Label>Split by payment method</Label>
+              <SplitPaymentFields split={paySplit} />
+              <p className={cn("text-xs", splitMismatch(paySplit.entered, Number(payAmount)) ? "text-destructive" : "text-muted-foreground")}>
+                Entered {fmtCurrency(paySplit.entered)} of {fmtCurrency(payAmount)}, remaining {fmtCurrency(Number(payAmount) - paySplit.entered)}
+              </p>
             </div>
             <div className="space-y-2"><Label>Date</Label><Input type="date" value={payDate} onChange={e => setPayDate(e.target.value)} /></div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPayOpen(false)}>Cancel</Button>
-            <Button className="gradient-primary text-primary-foreground" onClick={savePayment}>Save payment</Button>
+            <Button className="gradient-primary text-primary-foreground" disabled={splitMismatch(paySplit.entered, Number(payAmount))} onClick={savePayment}>Save payment</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1072,22 +1053,16 @@ function MemberDetail() {
               <div className="space-y-2"><Label>Amount paid</Label><MoneyInput value={ptPaid} onChange={setPtPaid} /></div>
             </div>
             <div className="space-y-2">
-              <Label>Payment method</Label>
-              <Select value={ptPayMode} onValueChange={(v) => setPtPayMode(v as any)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="cash">Cash</SelectItem>
-                  <SelectItem value="upi">UPI</SelectItem>
-                  <SelectItem value="card">Card</SelectItem>
-                  <SelectItem value="bank_transfer">Bank transfer</SelectItem>
-                  <SelectItem value="other">Other</SelectItem>
-                </SelectContent>
-              </Select>
+              <Label>Split by payment method</Label>
+              <SplitPaymentFields split={ptSplit} />
+              <p className={cn("text-xs", ptPaid > 0 && splitMismatch(ptSplit.entered, Number(ptPaid)) ? "text-destructive" : "text-muted-foreground")}>
+                Entered {fmtCurrency(ptSplit.entered)} of {fmtCurrency(ptPaid)}, remaining {fmtCurrency(Number(ptPaid) - ptSplit.entered)}
+              </p>
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPtOpen(false)}>Cancel</Button>
-            <Button className="gradient-primary text-primary-foreground" onClick={addPtPackage}>Add</Button>
+            <Button className="gradient-primary text-primary-foreground" disabled={ptPaid > 0 && splitMismatch(ptSplit.entered, Number(ptPaid))} onClick={addPtPackage}>Add</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
