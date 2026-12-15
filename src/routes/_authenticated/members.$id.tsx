@@ -740,7 +740,11 @@ function MemberDetail() {
                           </div>
                         </div>
                         <div className="h-2 bg-muted rounded-full overflow-hidden">
-                          <div className="h-full gradient-primary" style={{ width: `${pct}%` }} />
+                          <div
+                            key={pct}
+                            className="h-full w-full gradient-primary animate-fill-bar origin-left"
+                            style={{ "--fill-pct": pct / 100 } as React.CSSProperties}
+                          />
                         </div>
                       </div>
                     );

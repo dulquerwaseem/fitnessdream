@@ -210,7 +210,11 @@ function PTPage() {
                     </div>
                   </div>
                   <div className="h-2 bg-muted rounded-full overflow-hidden mb-3">
-                    <div className="h-full gradient-primary transition-all" style={{ width: `${pct}%` }} />
+                    <div
+                      key={pct}
+                      className="h-full w-full gradient-primary animate-fill-bar origin-left"
+                      style={{ "--fill-pct": pct / 100 } as React.CSSProperties}
+                    />
                   </div>
                   <Button size="sm" variant="outline" className="w-full" onClick={() => logSession(e.id, remaining, e.sessions_used)} disabled={remaining <= 0}>
                     Log session

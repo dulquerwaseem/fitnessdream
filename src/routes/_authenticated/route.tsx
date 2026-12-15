@@ -1,4 +1,4 @@
-import { Outlet, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Outlet, createFileRoute, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
@@ -17,6 +17,7 @@ const FADE_OUT_MS = 280;
 
 function AuthedLayout() {
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [authed, setAuthed] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
@@ -44,8 +45,10 @@ function AuthedLayout() {
         <AppSidebar />
         <SidebarInset className="flex-1 min-w-0">
           <AppTopbar />
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 animate-fade-in">
-            <Outlet />
+          <main className="flex-1 p-4 sm:p-6 lg:p-8">
+            <div key={pathname} className="animate-page-enter">
+              <Outlet />
+            </div>
           </main>
         </SidebarInset>
       </div>

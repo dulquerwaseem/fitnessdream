@@ -236,6 +236,10 @@
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 @keyframes scale-in {
   from { opacity: 0; transform: scale(0.97); }
   to { opacity: 1; transform: scale(1); }
@@ -252,16 +256,33 @@
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.06); }
 }
+@keyframes fill-bar {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(var(--fill-pct, 1)); }
+}
 @keyframes loading-bar-sweep {
   0% { transform: translateX(-100%) scaleX(0.4); }
   50% { transform: translateX(0%) scaleX(0.7); }
   100% { transform: translateX(100%) scaleX(0.4); }
 }
 .animate-fade-in { animation: fade-in 0.28s var(--ease-ios) both; }
+.animate-page-enter { animation: page-enter 0.2s var(--ease-ios) both; }
 .animate-scale-in { animation: scale-in 0.3s var(--ease-ios) both; }
 .animate-fade-out { animation: fade-out 0.28s var(--ease-ios) both; }
 .animate-breathe { animation: breathe 2.4s ease-in-out infinite; }
 .animate-loading-bar { animation: loading-bar-sweep 1.6s ease-in-out infinite; }
+.animate-fill-bar { animation: fill-bar 0.5s var(--ease-ios) both; }
+
+/* Small, bounded groups only (stat cards, stage tiles) — never a long list.
+   --stagger is clamped to 0-5 at the call site, so a 7th+ item just reuses
+   the 6th's delay instead of pushing further out. animation-fill-mode is
+   set explicitly (not just via the shorthand's "both") so an item never
+   flashes unstyled before its delay elapses. */
+.animate-stagger {
+  animation: fade-in 0.28s var(--ease-ios) both;
+  animation-fill-mode: both;
+  animation-delay: calc(var(--stagger, 0) * 30ms);
+}
 
 /* Remove native spinner arrows from number inputs (prevents accidental scroll-wheel edits) */
 input[type="number"]::-webkit-outer-spin-button,

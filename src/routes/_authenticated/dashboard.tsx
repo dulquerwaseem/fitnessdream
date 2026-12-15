@@ -9,6 +9,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { fmtDate, initials, localISO } from "@/lib/format";
 import { openWhatsApp, renderTemplate } from "@/lib/phone";
 import { useSession } from "@/hooks/use-session";
+import { CountUp } from "@/components/count-up";
 import {
   Users, AlertTriangle, UserPlus, ArrowRight, Plus, Receipt, MessageCircle,
   Bell, Dumbbell, Snowflake,
@@ -138,10 +139,10 @@ function useDashboard() {
 
 
 function StatCard({
-  title, value, icon: Icon, tone,
-}: { title: string; value: string; icon: React.ComponentType<{ className?: string }>; tone: string }) {
+  title, value, icon: Icon, tone, index = 0,
+}: { title: string; value: number; icon: React.ComponentType<{ className?: string }>; tone: string; index?: number }) {
   return (
-    <Card className="card-hover animate-scale-in">
+    <Card className="card-hover animate-stagger" style={{ "--stagger": Math.min(index, 5) } as React.CSSProperties}>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
         <div className={`h-9 w-9 rounded-lg flex items-center justify-center ${tone}`}>
@@ -149,7 +150,7 @@ function StatCard({
         </div>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-display font-bold tracking-tight">{value}</div>
+        <div className="text-2xl font-display font-bold tracking-tight"><CountUp value={value} /></div>
       </CardContent>
     </Card>
   );
@@ -175,28 +176,28 @@ function DashboardPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Link to="/members" search={{ status: "active" }} className="block">
-          <StatCard title="Active members" value={String(data.activeCount)} icon={Users} tone="bg-primary/10 text-primary" />
+          <StatCard index={0} title="Active members" value={data.activeCount} icon={Users} tone="bg-primary/10 text-primary" />
         </Link>
         <Link to="/members" search={{ status: "expiring_soon" }} className="block">
-          <StatCard title="Expiring in 7d" value={String(data.expiringCount)} icon={AlertTriangle} tone="bg-warning/15 text-warning" />
+          <StatCard index={1} title="Expiring in 7d" value={data.expiringCount} icon={AlertTriangle} tone="bg-warning/15 text-warning" />
         </Link>
         <Link to="/leads" search={{ due: true }} className="block">
-          <StatCard title="Follow-ups due" value={String(data.followUpsDue)} icon={Bell} tone="bg-destructive/10 text-destructive" />
+          <StatCard index={2} title="Follow-ups due" value={data.followUpsDue} icon={Bell} tone="bg-destructive/10 text-destructive" />
         </Link>
         <Link to="/pt" search={{ today: true }} className="block">
-          <StatCard title="PT sessions today" value={String(data.ptToday)} icon={Dumbbell} tone="bg-chart-3/15 text-chart-3" />
+          <StatCard index={3} title="PT sessions today" value={data.ptToday} icon={Dumbbell} tone="bg-chart-3/15 text-chart-3" />
         </Link>
         <Link to="/members" search={{ status: "frozen" }} className="block">
-          <StatCard title="Frozen memberships" value={String(data.frozenCount)} icon={Snowflake} tone="bg-muted text-muted-foreground" />
+          <StatCard index={4} title="Frozen memberships" value={data.frozenCount} icon={Snowflake} tone="bg-muted text-muted-foreground" />
         </Link>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 mt-4">
         <Link to="/members" search={{ status: "new_mtd" }} className="block">
-          <StatCard title="New joins (MTD)" value={String(data.newJoins)} icon={UserPlus} tone="bg-success/15 text-success" />
+          <StatCard index={5} title="New joins (MTD)" value={data.newJoins} icon={UserPlus} tone="bg-success/15 text-success" />
         </Link>
         <Link to="/billing" search={{ pending: true }} className="block">
-          <StatCard title="Invoices pending" value={String(data.duePayments)} icon={Receipt} tone="bg-warning/15 text-warning" />
+          <StatCard index={6} title="Invoices pending" value={data.duePayments} icon={Receipt} tone="bg-warning/15 text-warning" />
         </Link>
       </div>
 
@@ -294,10 +295,15 @@ function LeadsWidget() {
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
-            {data.byStage.map(s => (
-              <Link key={s.id} to="/leads" className="p-3 rounded-lg border card-hover">
+            {data.byStage.map((s, i) => (
+              <Link
+                key={s.id}
+                to="/leads"
+                className="p-3 rounded-lg border card-hover animate-stagger"
+                style={{ "--stagger": Math.min(i, 5) } as React.CSSProperties}
+              >
                 <div className="text-xs text-muted-foreground">{s.name}</div>
-                <div className="text-2xl font-display font-bold">{s.count}</div>
+                <div className="text-2xl font-display font-bold tabular-nums">{s.count}</div>
               </Link>
             ))}
           </div>
