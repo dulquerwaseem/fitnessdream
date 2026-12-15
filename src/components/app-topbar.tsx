@@ -26,7 +26,7 @@ export function AppTopbar() {
   };
 
   return (
-    <header className="sticky top-0 z-30 h-14 flex items-center gap-3 px-4 border-b bg-background/80 backdrop-blur-xl">
+    <header className="sticky top-0 z-30 h-14 flex items-center gap-3 px-4 border-b bg-background">
       <SidebarTrigger />
       <div className="flex-1" />
       <ThemeToggle />

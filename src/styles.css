@@ -157,6 +157,12 @@
   }
   body {
     background-color: var(--color-background);
+    background-image: linear-gradient(
+      to bottom,
+      color-mix(in oklab, var(--color-primary) 5%, transparent),
+      transparent 420px
+    );
+    background-repeat: no-repeat;
     color: var(--color-foreground);
     font-family: var(--font-sans);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -166,6 +172,17 @@
     font-family: var(--font-display);
     letter-spacing: -0.025em;
     line-height: 1.15;
+  }
+}
+
+/* Respect reduced-motion: collapse (not zero) durations so transition-end
+   events / Radix's open-close state machine (dialogs, sheets) still fire. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -181,9 +198,9 @@
 }
 
 @utility card-hover {
-  transition: transform 0.35s var(--ease-ios), box-shadow 0.35s var(--ease-ios);
+  transition: transform 0.25s var(--ease-ios), box-shadow 0.25s var(--ease-ios);
   &:hover {
-    transform: translateY(-3px);
+    transform: translateY(-2px);
     box-shadow: 0 16px 36px -14px color-mix(in oklab, var(--color-primary) 22%, transparent),
       0 4px 10px -6px color-mix(in oklab, var(--foreground) 8%, transparent);
   }
@@ -240,7 +257,7 @@
   50% { transform: translateX(0%) scaleX(0.7); }
   100% { transform: translateX(100%) scaleX(0.4); }
 }
-.animate-fade-in { animation: fade-in 0.45s var(--ease-ios) both; }
+.animate-fade-in { animation: fade-in 0.28s var(--ease-ios) both; }
 .animate-scale-in { animation: scale-in 0.3s var(--ease-ios) both; }
 .animate-fade-out { animation: fade-out 0.28s var(--ease-ios) both; }
 .animate-breathe { animation: breathe 2.4s ease-in-out infinite; }
