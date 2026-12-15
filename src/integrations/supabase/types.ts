@@ -576,6 +576,7 @@ export type Database = {
           emergency_contact: string | null
           expiry_date: string
           frozen_at: string | null
+          frozen_until: string | null
           full_name: string
           id: string
           legacy_id: string | null
@@ -606,6 +607,7 @@ export type Database = {
           emergency_contact?: string | null
           expiry_date?: string
           frozen_at?: string | null
+          frozen_until?: string | null
           full_name: string
           id?: string
           legacy_id?: string | null
@@ -636,6 +638,7 @@ export type Database = {
           emergency_contact?: string | null
           expiry_date?: string
           frozen_at?: string | null
+          frozen_until?: string | null
           full_name?: string
           id?: string
           legacy_id?: string | null
@@ -1167,6 +1170,7 @@ export type Database = {
           emergency_contact: string | null
           expiry_date: string | null
           frozen_at: string | null
+          frozen_until: string | null
           full_name: string | null
           id: string | null
           legacy_id: string | null
@@ -1194,6 +1198,7 @@ export type Database = {
           emergency_contact?: string | null
           expiry_date?: string | null
           frozen_at?: string | null
+          frozen_until?: string | null
           full_name?: string | null
           id?: string | null
           legacy_id?: string | null
@@ -1221,6 +1226,7 @@ export type Database = {
           emergency_contact?: string | null
           expiry_date?: string | null
           frozen_at?: string | null
+          frozen_until?: string | null
           full_name?: string | null
           id?: string | null
           legacy_id?: string | null
@@ -1256,6 +1262,10 @@ export type Database = {
     }
     Functions: {
       purge_expired_soft_deletes: { Args: never; Returns: Json }
+      unfreeze_member: {
+        Args: { p_member_id: string }
+        Returns: Database["public"]["Tables"]["members"]["Row"]
+      }
     }
     Enums: {
       app_role: "admin" | "staff" | "front_desk"

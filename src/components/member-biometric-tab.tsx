@@ -36,9 +36,10 @@ export function MemberBiometricTab({ member, memberId }: { member: any; memberId
   const rows = enrollments ?? [];
   const enrolledIps = new Set(rows.filter((r) => r.enrolled).map((r) => r.device_ip));
   const bothEnrolled = DEVICE_IPS.every((ip) => enrolledIps.has(ip));
-  const expired = computeStatus(member) === "expired";
+  const memberStatus = computeStatus(member);
+  const blocked = memberStatus === "expired" || memberStatus === "frozen";
 
-  const status: BiometricStatus = expired
+  const status: BiometricStatus = blocked
     ? "blocked"
     : member.biometric_uid == null
       ? "not_enrolled"
@@ -162,7 +163,11 @@ export function MemberBiometricTab({ member, memberId }: { member: any; memberId
               {member.biometric_uid != null && (
                 <div>Biometric ID: <span className="font-mono font-medium">{member.biometric_uid}</span></div>
               )}
-              <p className="text-muted-foreground">Membership has expired — biometric access is automatically removed from both devices by the sync bridge.</p>
+              <p className="text-muted-foreground">
+                {memberStatus === "frozen"
+                  ? "Membership is frozen — biometric access is automatically removed from both devices by the sync bridge and restored once unfrozen."
+                  : "Membership has expired — biometric access is automatically removed from both devices by the sync bridge."}
+              </p>
             </div>
           )}
 

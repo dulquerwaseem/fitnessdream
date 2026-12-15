@@ -120,6 +120,9 @@ function MemberDetail() {
   const [editForm, setEditForm] = useState<any>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
+  const [freezeOpen, setFreezeOpen] = useState(false);
+  const [freezeDate, setFreezeDate] = useState<Date | undefined>(undefined);
+
   const [payOpen, setPayOpen] = useState(false);
   const [payInvoiceId, setPayInvoiceId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState(0);
@@ -165,11 +168,29 @@ function MemberDetail() {
   const balanceDue = Number(m.balance_due ?? 0);
 
 
-  const freezeToggle = async () => {
-    const isFrozen = !!m.frozen_at;
-    const { error } = await supabase.from("members").update({ frozen_at: isFrozen ? null : new Date().toISOString() }).eq("id", id);
+  const openFreeze = () => {
+    setFreezeDate(undefined);
+    setFreezeOpen(true);
+  };
+  const freezeDays = freezeDate
+    ? Math.round((new Date(localISO(freezeDate)).getTime() - new Date(todayISO()).getTime()) / 86400000)
+    : null;
+  const confirmFreeze = async () => {
+    if (!freezeDate) return toast.error("Pick a date");
+    const untilISO = localISO(freezeDate);
+    const { error } = await supabase.from("members").update({
+      frozen_at: new Date().toISOString(),
+      frozen_until: untilISO,
+    }).eq("id", id);
     if (error) return toast.error(error.message);
-    toast.success(isFrozen ? "Membership resumed" : "Membership frozen");
+    toast.success(`Membership frozen until ${fmtDate(untilISO)}`);
+    setFreezeOpen(false);
+    qc.invalidateQueries({ queryKey: ["member", id] });
+  };
+  const unfreeze = async () => {
+    const { error } = await supabase.rpc("unfreeze_member", { p_member_id: id });
+    if (error) return toast.error(error.message);
+    toast.success("Membership resumed");
     qc.invalidateQueries({ queryKey: ["member", id] });
   };
 
@@ -552,7 +573,7 @@ function MemberDetail() {
                 <div className="flex items-center gap-3 flex-wrap">
                   <h1 className="text-2xl font-display font-bold truncate">{m.full_name}</h1>
                   <Badge variant="outline" className={`capitalize ${statusStyles[status]}`}>
-                    {status.replace("_", " ")}
+                    {status === "frozen" && m.frozen_until ? `Frozen until ${fmtDate(m.frozen_until)}` : status.replace("_", " ")}
                   </Badge>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
@@ -568,7 +589,7 @@ function MemberDetail() {
                 <RefreshCcw className="h-3.5 w-3.5 mr-1" /> Renew
               </Button>
               <Button size="sm" variant="outline" onClick={openPayGeneric}><Plus className="h-3.5 w-3.5 mr-1" /> Add payment</Button>
-              <Button size="sm" variant="outline" onClick={freezeToggle}>
+              <Button size="sm" variant="outline" onClick={() => (m.frozen_at ? unfreeze() : openFreeze())}>
                 {m.frozen_at ? <><Play className="h-3.5 w-3.5 mr-1" /> Unfreeze</> : <><Snowflake className="h-3.5 w-3.5 mr-1" /> Freeze</>}
               </Button>
               <Button size="sm" variant="outline" onClick={openEdit}><Pencil className="h-3.5 w-3.5 mr-1" /> Edit</Button>
@@ -891,6 +912,41 @@ function MemberDetail() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setRenewOpen(false)}>Cancel</Button>
             <Button className="gradient-primary text-primary-foreground" onClick={handleRenew}>Renew</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Freeze Dialog */}
+      <Dialog open={freezeOpen} onOpenChange={setFreezeOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Freeze membership</DialogTitle>
+            <DialogDescription>Pick the date the freeze ends. Only future dates can be selected.</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col items-center gap-3">
+            <Calendar
+              mode="single"
+              selected={freezeDate}
+              onSelect={setFreezeDate}
+              disabled={(date) => {
+                const d = new Date(date); d.setHours(0, 0, 0, 0);
+                const t = new Date(); t.setHours(0, 0, 0, 0);
+                return d <= t;
+              }}
+              initialFocus
+              className={cn("p-3 pointer-events-auto")}
+            />
+            {freezeDate ? (
+              <p className="text-sm text-muted-foreground">
+                Frozen until {fmtDate(localISO(freezeDate))} · {freezeDays} day{freezeDays === 1 ? "" : "s"} frozen
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">Select a date to see how many days this freezes the membership.</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setFreezeOpen(false)}>Cancel</Button>
+            <Button className="gradient-primary text-primary-foreground" disabled={!freezeDate} onClick={confirmFreeze}>Freeze</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
