@@ -5,13 +5,76 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { PageHeader } from "@/components/page-header";
-import { fmtDate, localISO } from "@/lib/format";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { fmtDate, initials, localISO } from "@/lib/format";
 import { openWhatsApp, renderTemplate } from "@/lib/phone";
+import { useSession } from "@/hooks/use-session";
 import {
   Users, AlertTriangle, UserPlus, ArrowRight, Plus, Receipt, MessageCircle,
   Bell, Dumbbell, Snowflake,
 } from "lucide-react";
+
+function greetingPhrase() {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+// Separate from useDashboard's data query so a failed/empty profiles lookup
+// never shows an error state — it just falls back to a plain greeting.
+function useGreetingName() {
+  const { user } = useSession();
+  const { data } = useQuery({
+    queryKey: ["dashboard-greeting-name", user?.id],
+    enabled: !!user?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("profiles").select("full_name").eq("id", user!.id).maybeSingle();
+      if (error || !data?.full_name) return null;
+      return data.full_name.trim().split(/\s+/)[0] ?? null;
+    },
+  });
+  return data ?? null;
+}
+
+function useRecentJoins() {
+  return useQuery({
+    queryKey: ["dashboard-recent-joins"],
+    queryFn: async () =>
+      (await supabase.from("members").select("id, full_name, photo_url").is("deleted_at", null).order("created_at", { ascending: false }).limit(5)).data ?? [],
+  });
+}
+
+function DashboardHeader() {
+  const firstName = useGreetingName();
+  const { data: recentJoins } = useRecentJoins();
+
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-4 pb-6 animate-fade-in">
+      <div>
+        <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight">
+          {greetingPhrase()}
+          {firstName ? <>, <span className="font-serif italic text-primary">{firstName}</span></> : null}
+        </h1>
+        <p className="text-sm text-muted-foreground mt-1">Live view of everything at your gym.</p>
+      </div>
+      <div className="flex items-center gap-3">
+        {recentJoins && recentJoins.length > 0 ? (
+          <div className="hidden sm:flex items-center -space-x-3" title="Recently joined members">
+            {recentJoins.map((m) => (
+              <Avatar key={m.id} className="h-9 w-9 border-2 border-background">
+                {m.photo_url ? <img src={m.photo_url} alt={m.full_name ?? ""} /> : null}
+                <AvatarFallback className="text-xs">{initials(m.full_name)}</AvatarFallback>
+              </Avatar>
+            ))}
+          </div>
+        ) : null}
+        <Button asChild size="sm" variant="outline"><Link to="/billing/new"><Receipt className="h-4 w-4 mr-1" /> New invoice</Link></Button>
+        <Button asChild size="sm" className="gradient-primary text-primary-foreground"><Link to="/members/new"><Plus className="h-4 w-4 mr-1" /> Add member</Link></Button>
+      </div>
+    </div>
+  );
+}
 
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -98,7 +161,7 @@ function DashboardPage() {
   if (isLoading || !data) {
     return (
       <div>
-        <PageHeader title="Dashboard" description="Live view of everything at your gym." />
+        <DashboardHeader />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
         </div>
@@ -108,16 +171,7 @@ function DashboardPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Dashboard"
-        description="Live view of everything at your gym."
-        actions={
-          <>
-            <Button asChild size="sm" variant="outline"><Link to="/members/new"><Plus className="h-4 w-4 mr-1" /> Add member</Link></Button>
-            <Button asChild size="sm" className="gradient-primary text-primary-foreground"><Link to="/billing/new"><Receipt className="h-4 w-4 mr-1" /> New invoice</Link></Button>
-          </>
-        }
-      />
+      <DashboardHeader />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Link to="/members" search={{ status: "active" }} className="block">
