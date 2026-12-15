@@ -1,6 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   LayoutDashboard,
   Users,
@@ -10,22 +10,16 @@ import {
   Settings,
   Sparkles,
   Fingerprint,
+  Pin,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
-
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
-  Sidebar,
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from "@/components/ui/sidebar";
+  Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
+} from "@/components/ui/sheet";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { supabase } from "@/integrations/supabase/client";
+import { cn } from "@/lib/utils";
 
 const items = [
   { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
@@ -37,6 +31,10 @@ const items = [
   { title: "Biometric Devices", url: "/biometric-devices", icon: Fingerprint },
   { title: "Settings", url: "/settings", icon: Settings },
 ];
+
+// A short "intent" delay before the hover-expand opens, so the panel doesn't
+// pop out just because the cursor passed over the rail on its way elsewhere.
+const HOVER_DELAY_MS = 80;
 
 function useFollowUpDueCount() {
   const { data } = useQuery({
@@ -63,123 +61,180 @@ function useFollowUpDueCount() {
   return data ?? 0;
 }
 
-/**
- * Measures the active menu item's offset within the menu list so a single
- * floating pill can slide (transform-only) to its position. Falls back to
- * `null` — meaning "no pill, use each item's own plain active background
- * instead" — on mobile, before the first successful measurement, or if
- * anything about the measurement looks invalid. The per-item static
- * active style in sidebar.tsx is never removed, only visually suppressed
- * once the pill has a confirmed position, so there's never a frame where
- * neither is showing.
- */
-function useActivePillRect(
-  menuRef: React.RefObject<HTMLUListElement | null>,
-  itemRefs: React.RefObject<Map<string, HTMLLIElement> | null>,
-  activeUrl: string | null,
-) {
-  const [rect, setRect] = useState<{ top: number; height: number } | null>(null);
-  const { isMobile, state } = useSidebar();
-
-  useLayoutEffect(() => {
-    if (isMobile || !activeUrl) {
-      setRect(null);
-      return;
-    }
-    const measure = () => {
-      const el = itemRefs.current?.get(activeUrl);
-      if (!el) {
-        setRect(null);
-        return;
-      }
-      const top = el.offsetTop;
-      const height = el.offsetHeight;
-      if (!Number.isFinite(top) || !Number.isFinite(height) || height <= 0) {
-        setRect(null);
-        return;
-      }
-      setRect({ top, height });
-    };
-
-    measure();
-    const container = menuRef.current;
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
-    if (container && ro) ro.observe(container);
-    window.addEventListener("resize", measure);
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeUrl, isMobile, state]);
-
-  return rect;
+function NavIcon({ active, dueCount, Icon }: { active: boolean; dueCount: number; Icon: React.ComponentType<{ className?: string }> }) {
+  return (
+    <span className="relative shrink-0">
+      <span
+        className={cn(
+          "flex h-10 w-10 items-center justify-center rounded-full transition-colors duration-150",
+          active ? "bg-primary text-primary-foreground" : "text-sidebar-foreground/65 group-hover/item:text-sidebar-foreground group-hover/item:bg-sidebar-accent",
+        )}
+      >
+        <Icon className="h-[18px] w-[18px]" />
+      </span>
+      {dueCount > 0 ? (
+        <span className="absolute -top-0.5 -right-0.5 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-destructive text-destructive-foreground text-[9px] font-bold">
+          {dueCount}
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
-export function AppSidebar() {
+export function AppSidebar({
+  mobileOpen, onMobileOpenChange,
+}: { mobileOpen: boolean; onMobileOpenChange: (open: boolean) => void }) {
   const currentPath = useRouterState({ select: (r) => r.location.pathname });
-  const isActive = (url: string) =>
-    currentPath === url || currentPath.startsWith(url + "/");
+  const isActive = (url: string) => currentPath === url || currentPath.startsWith(url + "/");
   const dueCount = useFollowUpDueCount();
-  const activeUrl = items.find((item) => isActive(item.url))?.url ?? null;
+  const isMobile = useIsMobile();
 
-  const menuRef = useRef<HTMLUListElement>(null);
-  const itemRefs = useRef(new Map<string, HTMLLIElement>());
-  const pillRect = useActivePillRect(menuRef, itemRefs, activeUrl);
+  const [pinned, setPinned] = useState(false);
+  const [hovering, setHovering] = useState(false);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const expanded = pinned || hovering;
+
+  const openWithIntent = () => {
+    window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => setHovering(true), HOVER_DELAY_MS);
+  };
+  const closeHover = () => {
+    window.clearTimeout(hoverTimer.current);
+    setHovering(false);
+  };
+  // Clicking a nav item always collapses back to the icon rail, whether it
+  // got expanded by hover or by the pin toggle.
+  const collapseAll = () => {
+    window.clearTimeout(hoverTimer.current);
+    setHovering(false);
+    setPinned(false);
+  };
+  const onBlurCapture = (e: React.FocusEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) closeHover();
+  };
+
+  if (isMobile) {
+    return (
+      <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
+        <SheetContent side="left" className="w-72 p-0">
+          <SheetHeader className="sr-only">
+            <SheetTitle>Navigation</SheetTitle>
+            <SheetDescription>Fitness Dream navigation menu</SheetDescription>
+          </SheetHeader>
+          <div className="flex h-full flex-col p-4">
+            <Link to="/dashboard" className="flex items-center gap-2 px-2 py-2 mb-2" onClick={() => onMobileOpenChange(false)}>
+              <BrandLogo className="h-8 w-8 shrink-0" />
+              <span className="font-display font-bold text-sm tracking-tight">Fitness Dream</span>
+            </Link>
+            <ul className="flex flex-col gap-1">
+              {items.map((item) => {
+                const active = isActive(item.url);
+                return (
+                  <li key={item.url}>
+                    <Link
+                      to={item.url}
+                      onClick={() => onMobileOpenChange(false)}
+                      className={cn(
+                        "group/item flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium",
+                        active ? "text-primary" : "text-foreground",
+                      )}
+                    >
+                      <NavIcon active={active} dueCount={item.url === "/leads" ? dueCount : 0} Icon={item.icon} />
+                      <span className="flex-1 truncate">{item.title}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </SheetContent>
+      </Sheet>
+    );
+  }
 
   return (
-    <Sidebar collapsible="icon" variant="floating">
-      <SidebarHeader className="border-b border-sidebar-border">
-        <Link to="/dashboard" className="flex items-center gap-2 px-2 py-2 group">
-          <BrandLogo className="h-8 w-8 shrink-0" />
-          <div className="flex flex-col leading-tight group-data-[collapsible=icon]:hidden">
-            <span className="font-display font-bold text-sm tracking-tight">Fitness Dream</span>
-          </div>
-        </Link>
+    <TooltipProvider delayDuration={200}>
+      <div
+        className="relative hidden lg:block"
+        onMouseEnter={openWithIntent}
+        onMouseLeave={closeHover}
+        onFocus={() => setHovering(true)}
+        onBlurCapture={onBlurCapture}
+      >
+        {/* Rail: fixed 72px, always in flow — main content's layout never
+            shifts regardless of hover/pin state. */}
+        <nav className="flex h-full w-[72px] flex-col items-center gap-1 rounded-3xl bg-sidebar py-4 shadow-[0_2px_8px_-4px_oklch(0_0_0/0.06),0_1px_2px_-1px_oklch(0_0_0/0.04)]">
+          <Link to="/dashboard" className="mb-3 flex h-10 w-10 items-center justify-center">
+            <BrandLogo className="h-8 w-8 shrink-0" />
+          </Link>
+          <ul className="flex flex-1 flex-col gap-1">
+            {items.map((item) => {
+              const active = isActive(item.url);
+              return (
+                <li key={item.url}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Link to={item.url} onClick={collapseAll} className="group/item flex h-10 w-10 items-center justify-center" aria-label={item.title}>
+                        <NavIcon active={active} dueCount={item.url === "/leads" ? dueCount : 0} Icon={item.icon} />
+                      </Link>
+                    </TooltipTrigger>
+                    <TooltipContent side="right">{item.title}</TooltipContent>
+                  </Tooltip>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
 
-      </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Manage</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu ref={menuRef} className="relative">
-              {pillRect ? (
-                <div
-                  aria-hidden
-                  className="pointer-events-none absolute inset-x-0 rounded-lg bg-primary/10 ring-1 ring-primary/15 transition-transform duration-200 ease-[var(--ease-ios)]"
-                  style={{ height: pillRect.height, transform: `translateY(${pillRect.top}px)` }}
-                />
-              ) : null}
-              {items.map((item) => (
-                <SidebarMenuItem
-                  key={item.url}
-                  ref={(el) => {
-                    if (el) itemRefs.current.set(item.url, el);
-                    else itemRefs.current.delete(item.url);
-                  }}
-                >
-                  <SidebarMenuButton
-                    asChild
-                    isActive={isActive(item.url)}
-                    tooltip={item.title}
-                    className={pillRect ? "data-[active=true]:bg-transparent data-[active=true]:shadow-none" : undefined}
+        {/* Hover/pin overlay: fixed width at all times (never animates the
+            `width` property), revealed purely via opacity + transform so it
+            never reflows the rail or the page content beside it. */}
+        <div
+          className={cn(
+            "absolute left-0 top-0 z-50 flex h-full w-60 flex-col gap-1 rounded-3xl bg-sidebar p-4 shadow-xl transition-[opacity,transform] duration-200 ease-[var(--ease-ios)]",
+            expanded ? "opacity-100 translate-x-0 pointer-events-auto" : "opacity-0 -translate-x-2 pointer-events-none",
+          )}
+        >
+          <div className="flex items-center gap-2 px-1 py-2 mb-2">
+            <Link to="/dashboard" className="flex flex-1 items-center gap-2 min-w-0" onClick={collapseAll}>
+              <BrandLogo className="h-8 w-8 shrink-0" />
+              <span className="font-display font-bold text-sm tracking-tight truncate">Fitness Dream</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setPinned((p) => !p)}
+              aria-pressed={pinned}
+              aria-label={pinned ? "Unpin sidebar" : "Pin sidebar open"}
+              className={cn(
+                "flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors",
+                pinned ? "bg-primary/10 text-primary" : "text-sidebar-foreground/50 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+              )}
+            >
+              <Pin className="h-4 w-4" fill={pinned ? "currentColor" : "none"} />
+            </button>
+          </div>
+          <ul className="flex flex-1 flex-col gap-1">
+            {items.map((item) => {
+              const active = isActive(item.url);
+              return (
+                <li key={item.url}>
+                  <Link
+                    to={item.url}
+                    onClick={collapseAll}
+                    className={cn(
+                      "group/item flex items-center gap-3 rounded-2xl px-1 py-2 text-sm font-medium transition-colors",
+                      active ? "text-primary" : "text-sidebar-foreground",
+                    )}
                   >
-                    <Link to={item.url} className="flex items-center gap-2">
-                      <item.icon className="h-4 w-4" />
-                      <span className="flex-1">{item.title}</span>
-                      {item.url === "/leads" && dueCount > 0 && (
-                        <span className="ml-auto inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold group-data-[collapsible=icon]:hidden">
-                          {dueCount}
-                        </span>
-                      )}
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
-    </Sidebar>
+                    <NavIcon active={active} dueCount={item.url === "/leads" ? dueCount : 0} Icon={item.icon} />
+                    <span className="flex-1 truncate">{item.title}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
+    </TooltipProvider>
   );
 }

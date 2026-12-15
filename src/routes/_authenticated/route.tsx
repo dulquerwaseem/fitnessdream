@@ -1,7 +1,6 @@
 import { Outlet, createFileRoute, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { AppTopbar } from "@/components/app-topbar";
 import { AppLoadingScreen } from "@/components/app-loading-screen";
@@ -20,6 +19,7 @@ function AuthedLayout() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [authed, setAuthed] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -40,18 +40,16 @@ function AuthedLayout() {
   }
 
   return (
-    <SidebarProvider>
-      <div className="flex min-h-screen w-full bg-background">
-        <AppSidebar />
-        <SidebarInset className="flex-1 min-w-0">
-          <AppTopbar />
-          <main className="flex-1 p-4 sm:p-6 lg:p-8">
-            <div key={pathname} className="animate-page-enter">
-              <Outlet />
-            </div>
-          </main>
-        </SidebarInset>
+    <div className="min-h-screen w-full flex gap-3 p-3 sm:gap-4 sm:p-4">
+      <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
+      <div className="flex-1 min-w-0 flex flex-col">
+        <AppTopbar onOpenMobileNav={() => setMobileNavOpen(true)} />
+        <main className="flex-1 pb-4">
+          <div key={pathname} className="animate-page-enter">
+            <Outlet />
+          </div>
+        </main>
       </div>
-    </SidebarProvider>
+    </div>
   );
 }

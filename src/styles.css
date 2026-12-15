@@ -157,12 +157,14 @@
   }
   body {
     background-color: var(--color-background);
-    background-image: linear-gradient(
-      to bottom,
-      color-mix(in oklab, var(--color-primary) 5%, transparent),
-      transparent 420px
-    );
+    /* Static shell background — cream base, a soft peach wash from the top
+       left, and a faint cool mint pool bottom-left. Fixed attachment so it
+       never scrolls/parallaxes; no animation anywhere in this rule. */
+    background-image:
+      radial-gradient(ellipse 900px 650px at 0% 100%, color-mix(in oklab, var(--color-success) 9%, transparent), transparent 70%),
+      linear-gradient(135deg, color-mix(in oklab, var(--color-primary) 10%, transparent), transparent 55%);
     background-repeat: no-repeat;
+    background-attachment: fixed;
     color: var(--color-foreground);
     font-family: var(--font-sans);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -188,6 +190,18 @@
 
 @utility gradient-primary {
   background-image: linear-gradient(135deg, var(--color-primary), var(--color-primary-glow));
+}
+
+/* Light pastel orange→peach, for the dashboard hero banner. Stays close to
+   white throughout so dark/foreground text is always readable on top —
+   never goes dark enough to need white text. */
+@utility hero-gradient {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--color-primary) 24%, white),
+    color-mix(in oklab, var(--color-primary) 9%, white) 55%,
+    white
+  );
 }
 
 @utility text-gradient-primary {
