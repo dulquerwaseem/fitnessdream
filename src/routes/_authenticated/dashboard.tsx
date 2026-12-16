@@ -12,7 +12,7 @@ import { useSession } from "@/hooks/use-session";
 import { CountUp } from "@/components/count-up";
 import {
   AlertTriangle, UserPlus, ArrowRight, Plus, Receipt, MessageCircle,
-  Bell, Dumbbell, Snowflake, TrendingUp,
+  Bell, Dumbbell, Snowflake, TrendingUp, Users,
 } from "lucide-react";
 
 function greetingPhrase() {
@@ -32,7 +32,8 @@ function useGreetingName() {
     queryFn: async () => {
       const { data, error } = await supabase.from("profiles").select("full_name").eq("id", user!.id).maybeSingle();
       if (error || !data?.full_name) return null;
-      return data.full_name.trim().split(/\s+/)[0] ?? null;
+      const first = data.full_name.trim().split(/\s+/)[0];
+      return first ? first.charAt(0).toUpperCase() + first.slice(1) : null;
     },
   });
   return data ?? null;
@@ -123,7 +124,7 @@ function HeroCard({ data }: { data: DashboardData }) {
       className="rounded-3xl border-0 hero-gradient shadow-[0_2px_8px_-4px_oklch(0_0_0/0.06),0_1px_2px_-1px_oklch(0_0_0/0.04)] animate-stagger"
       style={{ "--stagger": 0 } as React.CSSProperties}
     >
-      <CardContent className="p-6 sm:p-8 flex flex-col gap-6 h-full justify-between">
+      <CardContent className="p-5 sm:p-6 flex flex-col gap-4 h-full justify-between">
         <div>
           <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-foreground">
             {greetingPhrase()}
@@ -150,10 +151,14 @@ function ActiveMembersTile({ active }: { active: number }) {
   return (
     <Link to="/members" search={{ status: "active" }} className="col-span-2 block">
       <Card className="card-hover rounded-3xl h-[132px] animate-stagger" style={{ "--stagger": 0 } as React.CSSProperties}>
-        <CardContent className="p-5 h-full flex flex-col justify-center gap-1">
-          <div className="text-sm text-muted-foreground">Active members</div>
-          <div className="text-3xl font-display font-bold tracking-tight"><CountUp value={active} /></div>
-          <div className="text-xs text-muted-foreground">currently active</div>
+        <CardContent className="p-5 h-full flex flex-col justify-between">
+          <div className="h-8 w-8 rounded-full flex items-center justify-center shrink-0 bg-primary/10 text-primary">
+            <Users className="h-3.5 w-3.5" />
+          </div>
+          <div>
+            <div className="text-sm text-muted-foreground">Active members</div>
+            <div className="text-3xl font-display font-bold tracking-tight mt-0.5"><CountUp value={active} /></div>
+          </div>
         </CardContent>
       </Card>
     </Link>
@@ -217,7 +222,7 @@ function ExpiringListCard({ expiringList, expiringCount }: { expiringList: Dashb
         <CardTitle className="text-sm font-medium text-muted-foreground">Expiring this week</CardTitle>
         {expiringCount > 0 ? <Badge variant="outline" className="bg-warning/15 text-warning border-warning/30">{expiringCount}</Badge> : null}
       </CardHeader>
-      <CardContent className="p-0 flex-1 overflow-y-auto max-h-[320px]">
+      <CardContent className="p-0 flex-1 overflow-y-auto">
         {expiringList.length === 0 ? (
           <div className="p-6 text-center text-sm text-muted-foreground">Nobody expiring soon. Nice.</div>
         ) : (
@@ -268,32 +273,42 @@ function DashboardPage() {
 
   if (isLoading || !data) {
     return (
-      <div className="flex flex-col lg:flex-row gap-4 items-start">
-        <div className="flex flex-col gap-4 w-full lg:w-2/3">
-          <Skeleton className="h-48 rounded-3xl" />
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <Skeleton className="col-span-2 h-[132px] rounded-3xl" />
-            {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-[132px] rounded-2xl" />)}
+      <div className="flex flex-col gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2 flex flex-col gap-4">
+            <Skeleton className="h-36 rounded-3xl" />
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <Skeleton className="col-span-2 h-[132px] rounded-3xl" />
+              {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-[132px] rounded-2xl" />)}
+            </div>
           </div>
-          {isAdmin ? <Skeleton className="h-20 rounded-3xl" /> : null}
+          <Skeleton className="rounded-3xl" />
         </div>
-        <Skeleton className="w-full lg:w-1/3 h-56 rounded-3xl" />
+        {isAdmin ? (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <Skeleton className="lg:col-span-2 h-20 rounded-3xl" />
+          </div>
+        ) : null}
       </div>
     );
   }
 
   return (
-    <div>
-      <div className="flex flex-col lg:flex-row gap-4 items-start">
-        <div className="flex flex-col gap-4 w-full lg:w-2/3">
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 flex flex-col gap-4">
           <HeroCard data={data} />
           <StatsGrid data={data} />
-          {isAdmin ? <RevenueCard revenueMTD={revenueMTD ?? 0} /> : null}
         </div>
-        <div className="w-full lg:w-1/3">
-          <ExpiringListCard expiringList={data.expiringList} expiringCount={data.expiringCount} />
-        </div>
+        <ExpiringListCard expiringList={data.expiringList} expiringCount={data.expiringCount} />
       </div>
+      {isAdmin ? (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2">
+            <RevenueCard revenueMTD={revenueMTD ?? 0} />
+          </div>
+        </div>
+      ) : null}
 
       <LeadsWidget />
     </div>
@@ -350,8 +365,8 @@ function LeadsWidget() {
   };
 
   return (
-    <div className="grid gap-6 md:grid-cols-3 mt-6 items-start">
-      <Card className="md:col-span-2 rounded-3xl">
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+      <Card className="lg:col-span-2 rounded-3xl">
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
             <CardTitle className="text-base font-display">Lead pipeline</CardTitle>
@@ -457,7 +472,7 @@ function ExpiringRow({ m }: { m: { id: string; full_name: string | null; expiry_
         <div className="min-w-0">
           <Link to="/members/$id" params={{ id: m.id }} className="font-medium text-sm story-link truncate block">{m.full_name}</Link>
           <div className="text-[11px] text-muted-foreground truncate">
-            {fmtDate(m.expiry_date)} · <span className={daysLeft < 0 ? "text-destructive" : "text-warning"}>{daysLeft < 0 ? `overdue ${daysLabel}` : `in ${daysLabel}`}</span>
+            {fmtDate(m.expiry_date)} · <span className={daysLeft < 0 ? "text-destructive" : "text-warning"}>{daysLeft < 0 ? `overdue ${daysLabel}` : daysLeft === 0 ? "Today" : `in ${daysLabel}`}</span>
           </div>
         </div>
       </div>

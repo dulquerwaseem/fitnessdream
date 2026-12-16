@@ -114,7 +114,7 @@ export function AppSidebar({
   }
 
   return (
-    <nav className="hidden md:flex w-[232px] shrink-0 flex-col gap-1 rounded-3xl bg-sidebar p-4 shadow-[0_2px_8px_-4px_oklch(0_0_0/0.06),0_1px_2px_-1px_oklch(0_0_0/0.04)]">
+    <nav className="hidden md:flex w-[232px] shrink-0 flex-col gap-1 rounded-3xl bg-sidebar border border-sidebar-border p-4 shadow-[0_4px_16px_-6px_oklch(0_0_0/0.10),0_2px_4px_-2px_oklch(0_0_0/0.06)]">
       <Link to="/dashboard" className="flex items-center gap-2 px-2 py-2 mb-2">
         <BrandLogo className="h-8 w-8 shrink-0" />
         <span className="font-display font-bold text-sm tracking-tight truncate">Fitness Dream</span>

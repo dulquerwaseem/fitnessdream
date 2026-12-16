@@ -24,7 +24,7 @@ export function AppTopbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) 
   };
 
   return (
-    <header className="flex items-center gap-3 h-14 px-1">
+    <header className="flex items-center gap-3 h-10 px-1">
       <Button variant="ghost" size="icon" className="lg:hidden" onClick={onOpenMobileNav} aria-label="Open navigation">
         <Menu className="h-5 w-5" />
       </Button>
