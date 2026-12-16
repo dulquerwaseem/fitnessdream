@@ -157,6 +157,14 @@
   }
   body {
     background-color: var(--color-background);
+    /* Static shell background — cream base, a soft peach wash from the top
+       left, and a faint cool mint pool bottom-left. Fixed attachment so it
+       never scrolls/parallaxes; no animation anywhere in this rule. */
+    background-image:
+      radial-gradient(ellipse 900px 650px at 0% 100%, color-mix(in oklab, var(--color-success) 9%, transparent), transparent 70%),
+      linear-gradient(135deg, color-mix(in oklab, var(--color-primary) 10%, transparent), transparent 55%);
+    background-repeat: no-repeat;
+    background-attachment: fixed;
     color: var(--color-foreground);
     font-family: var(--font-sans);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -169,8 +177,31 @@
   }
 }
 
+/* Respect reduced-motion: collapse (not zero) durations so transition-end
+   events / Radix's open-close state machine (dialogs, sheets) still fire. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 @utility gradient-primary {
   background-image: linear-gradient(135deg, var(--color-primary), var(--color-primary-glow));
+}
+
+/* Light pastel orange→peach, for the dashboard hero banner. Stays close to
+   white throughout so dark/foreground text is always readable on top —
+   never goes dark enough to need white text. */
+@utility hero-gradient {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--color-primary) 24%, white),
+    color-mix(in oklab, var(--color-primary) 9%, white) 55%,
+    white
+  );
 }
 
 @utility text-gradient-primary {
@@ -181,17 +212,12 @@
 }
 
 @utility card-hover {
-  transition: transform 0.35s var(--ease-ios), box-shadow 0.35s var(--ease-ios);
+  transition: transform 0.25s var(--ease-ios), box-shadow 0.25s var(--ease-ios);
   &:hover {
-    transform: translateY(-3px);
+    transform: translateY(-2px);
     box-shadow: 0 16px 36px -14px color-mix(in oklab, var(--color-primary) 22%, transparent),
       0 4px 10px -6px color-mix(in oklab, var(--foreground) 8%, transparent);
   }
-}
-
-@utility avatar-gradient {
-  background-image: linear-gradient(135deg, var(--color-primary), var(--color-primary-glow));
-  color: var(--color-primary-foreground);
 }
 
 @utility story-link {
@@ -219,6 +245,10 @@
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 @keyframes scale-in {
   from { opacity: 0; transform: scale(0.97); }
   to { opacity: 1; transform: scale(1); }
@@ -235,16 +265,33 @@
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.06); }
 }
+@keyframes fill-bar {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(var(--fill-pct, 1)); }
+}
 @keyframes loading-bar-sweep {
   0% { transform: translateX(-100%) scaleX(0.4); }
   50% { transform: translateX(0%) scaleX(0.7); }
   100% { transform: translateX(100%) scaleX(0.4); }
 }
-.animate-fade-in { animation: fade-in 0.45s var(--ease-ios) both; }
+.animate-fade-in { animation: fade-in 0.28s var(--ease-ios) both; }
+.animate-page-enter { animation: page-enter 0.2s var(--ease-ios) both; }
 .animate-scale-in { animation: scale-in 0.3s var(--ease-ios) both; }
 .animate-fade-out { animation: fade-out 0.28s var(--ease-ios) both; }
 .animate-breathe { animation: breathe 2.4s ease-in-out infinite; }
 .animate-loading-bar { animation: loading-bar-sweep 1.6s ease-in-out infinite; }
+.animate-fill-bar { animation: fill-bar 0.5s var(--ease-ios) both; }
+
+/* Small, bounded groups only (stat cards, stage tiles) — never a long list.
+   --stagger is clamped to 0-5 at the call site, so a 7th+ item just reuses
+   the 6th's delay instead of pushing further out. animation-fill-mode is
+   set explicitly (not just via the shorthand's "both") so an item never
+   flashes unstyled before its delay elapses. */
+.animate-stagger {
+  animation: fade-in 0.28s var(--ease-ios) both;
+  animation-fill-mode: both;
+  animation-delay: calc(var(--stagger, 0) * 30ms);
+}
 
 /* Remove native spinner arrows from number inputs (prevents accidental scroll-wheel edits) */
 input[type="number"]::-webkit-outer-spin-button,

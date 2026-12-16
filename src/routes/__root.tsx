@@ -119,9 +119,11 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
+  // Light theme only, no toggle anymore — clear any dark preference left over
+  // from before, so nobody who previously switched to dark is stuck there.
   useEffect(() => {
-    const stored = typeof window !== "undefined" ? localStorage.getItem("fitness-dream-theme") : null;
-    if (stored === "dark") document.documentElement.classList.add("dark");
+    if (typeof window !== "undefined") localStorage.removeItem("fitness-dream-theme");
+    document.documentElement.classList.remove("dark");
   }, []);
 
   return (

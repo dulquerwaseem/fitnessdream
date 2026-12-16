@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { fmtCurrency, fmtDate, localISO } from "@/lib/format";
 import { buildPaymentSplit, downloadInvoicePdf, printInvoicePdf, shareInvoicePdfFile } from "@/lib/pdf";
 import { useSession } from "@/hooks/use-session";
+import { CountUp } from "@/components/count-up";
 import { toast } from "sonner";
 import { Plus, Printer, Receipt, Send, TrendingUp, Wallet } from "lucide-react";
 import {
@@ -233,7 +234,7 @@ function BillingFinancialOverview() {
               <TrendingUp className="h-4 w-4" />
             </div>
           </CardHeader>
-          <CardContent><div className="text-2xl font-display font-bold tracking-tight">{fmtCurrency(data.revTotal)}</div></CardContent>
+          <CardContent><div className="text-2xl font-display font-bold tracking-tight"><CountUp value={data.revTotal} format={fmtCurrency} /></div></CardContent>
         </Card>
         <Card className="card-hover">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -242,7 +243,7 @@ function BillingFinancialOverview() {
               <Wallet className="h-4 w-4" />
             </div>
           </CardHeader>
-          <CardContent><div className="text-2xl font-display font-bold tracking-tight">{fmtCurrency(data.outstanding)}</div></CardContent>
+          <CardContent><div className="text-2xl font-display font-bold tracking-tight"><CountUp value={data.outstanding} format={fmtCurrency} /></div></CardContent>
         </Card>
       </div>
       <Card>
@@ -257,7 +258,7 @@ function BillingFinancialOverview() {
               <XAxis dataKey="date" fontSize={11} stroke="var(--color-muted-foreground)" />
               <YAxis fontSize={11} stroke="var(--color-muted-foreground)" />
               <Tooltip contentStyle={{ background: "var(--color-popover)", border: "1px solid var(--color-border)", borderRadius: 8 }} />
-              <Line type="monotone" dataKey="value" stroke="var(--color-primary)" strokeWidth={2.5} dot={false} />
+              <Line type="monotone" dataKey="value" stroke="var(--color-primary)" strokeWidth={2.5} dot={false} isAnimationActive={false} />
             </LineChart>
           </ResponsiveContainer>
         </CardContent>

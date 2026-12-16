@@ -1,8 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
-import { LogOut, UserCircle } from "lucide-react";
-import { SidebarTrigger } from "@/components/ui/sidebar";
+import { LogOut, Menu, UserCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ThemeToggle } from "./theme-toggle";
 import { supabase } from "@/integrations/supabase/client";
 import {
   DropdownMenu,
@@ -15,7 +13,7 @@ import {
 import { useSession } from "@/hooks/use-session";
 import { Badge } from "@/components/ui/badge";
 
-export function AppTopbar() {
+export function AppTopbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
   const navigate = useNavigate();
   const { user, roles } = useSession();
   const primaryRole = roles[0] ?? "member";
@@ -26,10 +24,11 @@ export function AppTopbar() {
   };
 
   return (
-    <header className="sticky top-0 z-30 h-14 flex items-center gap-3 px-4 border-b bg-background/80 backdrop-blur-xl">
-      <SidebarTrigger />
+    <header className="flex items-center gap-3 h-10 px-1">
+      <Button variant="ghost" size="icon" className="lg:hidden" onClick={onOpenMobileNav} aria-label="Open navigation">
+        <Menu className="h-5 w-5" />
+      </Button>
       <div className="flex-1" />
-      <ThemeToggle />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="sm" className="gap-2">
