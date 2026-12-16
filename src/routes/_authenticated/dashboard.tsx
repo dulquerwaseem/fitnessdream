@@ -6,11 +6,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { fmtCurrency, fmtDate, initials, localISO, todayISO } from "@/lib/format";
+import { fmtCurrency, fmtDate, initials, localISO } from "@/lib/format";
 import { openWhatsApp, renderTemplate } from "@/lib/phone";
 import { useSession } from "@/hooks/use-session";
 import { CountUp } from "@/components/count-up";
-import { cn } from "@/lib/utils";
 import {
   AlertTriangle, UserPlus, ArrowRight, Plus, Receipt, MessageCircle,
   Bell, Dumbbell, Snowflake, TrendingUp,
@@ -60,11 +59,8 @@ function useDashboard() {
       const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
       const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
 
-      const [members, totalMembers, expiring, joins, frozen, ptToday, duePayments, stagesRes, leadsRes] = await Promise.all([
+      const [members, expiring, joins, frozen, ptToday, duePayments, stagesRes, leadsRes] = await Promise.all([
         supabase.from("members").select("id", { count: "exact", head: true }).is("deleted_at", null).is("frozen_at", null).gte("expiry_date", today),
-        // Head-only count — no rows downloaded — used only for the Active
-        // Members progress arc's denominator.
-        supabase.from("members").select("id", { count: "exact", head: true }).is("deleted_at", null),
         supabase.from("members").select("id, full_name, expiry_date, phone, frozen_at").is("deleted_at", null).is("frozen_at", null).gte("expiry_date", today).lte("expiry_date", in7).order("expiry_date"),
         supabase.from("members").select("id", { count: "exact", head: true }).is("deleted_at", null).gte("created_at", monthStartTs),
         supabase.from("members").select("id", { count: "exact", head: true }).is("deleted_at", null).not("frozen_at", "is", null),
@@ -88,12 +84,8 @@ function useDashboard() {
 
       return {
         activeCount: members.count ?? 0,
-        totalMembers: totalMembers.count ?? 0,
         expiringCount: (expiring.data ?? []).length,
         expiringList: (expiring.data ?? []).slice(0, 5),
-        // Full (unsliced) rows from the same query — reused for the This
-        // Week strip's expiry dots instead of firing a second query.
-        expiringAll: expiring.data ?? [],
         newJoins: joins.count ?? 0,
         frozenCount: frozen.count ?? 0,
         ptToday: ptToday.count ?? 0,
@@ -123,28 +115,12 @@ function useRevenueMTD(enabled: boolean) {
 
 type DashboardData = NonNullable<ReturnType<typeof useDashboard>["data"]>;
 
-function ProgressArc({ pct, size = 52 }: { pct: number; size?: number }) {
-  const r = size / 2 - 4;
-  const c = 2 * Math.PI * r;
-  const clamped = Math.max(0, Math.min(1, pct));
-  return (
-    <svg width={size} height={size} className="-rotate-90 shrink-0">
-      <circle cx={size / 2} cy={size / 2} r={r} stroke="var(--color-border)" strokeWidth="4" fill="none" />
-      <circle
-        cx={size / 2} cy={size / 2} r={r}
-        stroke="var(--color-primary)" strokeWidth="4" fill="none" strokeLinecap="round"
-        strokeDasharray={c} strokeDashoffset={c * (1 - clamped)}
-      />
-    </svg>
-  );
-}
-
 function HeroCard({ data }: { data: DashboardData }) {
   const firstName = useGreetingName();
 
   return (
     <Card
-      className="order-1 lg:order-none lg:col-start-1 lg:row-start-1 lg:col-span-8 rounded-3xl border-0 hero-gradient shadow-[0_2px_8px_-4px_oklch(0_0_0/0.06),0_1px_2px_-1px_oklch(0_0_0/0.04)] animate-stagger"
+      className="rounded-3xl border-0 hero-gradient shadow-[0_2px_8px_-4px_oklch(0_0_0/0.06),0_1px_2px_-1px_oklch(0_0_0/0.04)] animate-stagger"
       style={{ "--stagger": 0 } as React.CSSProperties}
     >
       <CardContent className="p-6 sm:p-8 flex flex-col gap-6 h-full justify-between">
@@ -170,17 +146,14 @@ function HeroCard({ data }: { data: DashboardData }) {
   );
 }
 
-function ActiveMembersTile({ active, total }: { active: number; total: number }) {
-  const pct = total > 0 ? active / total : 0;
+function ActiveMembersTile({ active }: { active: number }) {
   return (
     <Link to="/members" search={{ status: "active" }} className="col-span-2 block">
       <Card className="card-hover rounded-3xl h-[132px] animate-stagger" style={{ "--stagger": 0 } as React.CSSProperties}>
-        <CardContent className="p-5 h-full flex items-center justify-between gap-4">
-          <div>
-            <div className="text-sm text-muted-foreground">Active members</div>
-            <div className="text-3xl font-display font-bold tracking-tight mt-1"><CountUp value={active} /></div>
-          </div>
-          <ProgressArc pct={pct} size={64} />
+        <CardContent className="p-5 h-full flex flex-col justify-center gap-1">
+          <div className="text-sm text-muted-foreground">Active members</div>
+          <div className="text-3xl font-display font-bold tracking-tight"><CountUp value={active} /></div>
+          <div className="text-xs text-muted-foreground">currently active</div>
         </CardContent>
       </Card>
     </Link>
@@ -213,10 +186,7 @@ function SmallStat({
 // Active Members + the 6 small stats live in ONE grid (2 cols mobile/tablet,
 // 4 at desktop). col-span-2 on Active Members is 100% width at 2 columns
 // and 50% at 4 — same class produces both "full width on top" (mobile) and
-// "spans 2 of 4" (desktop) with no responsive override or explicit
-// row/order placement needed; DOM order + col-span alone produce the
-// required row1 (Active[2] + Expiring + Follow-ups) / row2 (the other 4)
-// split at desktop.
+// "spans 2 of 4" (desktop) with no responsive override needed.
 function StatsGrid({ data }: { data: DashboardData }) {
   const smallStats: Array<{ title: string; value: number; icon: React.ComponentType<{ className?: string }>; tone: string; to: string; search?: Record<string, unknown> }> = [
     { title: "Expiring in 7d", value: data.expiringCount, icon: AlertTriangle, tone: "bg-warning/15 text-warning", to: "/members", search: { status: "expiring_soon" } },
@@ -228,8 +198,8 @@ function StatsGrid({ data }: { data: DashboardData }) {
   ];
 
   return (
-    <div className="order-2 lg:order-none lg:col-start-1 lg:row-start-2 lg:col-span-8 grid grid-cols-2 lg:grid-cols-4 gap-3 items-start">
-      <ActiveMembersTile active={data.activeCount} total={data.totalMembers} />
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 items-start">
+      <ActiveMembersTile active={data.activeCount} />
       {smallStats.map((s, i) => (
         <SmallStat key={s.title} {...s} index={i + 1} />
       ))}
@@ -237,53 +207,11 @@ function StatsGrid({ data }: { data: DashboardData }) {
   );
 }
 
-function WeekStrip({ expiringAll }: { expiringAll: DashboardData["expiringAll"] }) {
-  const today = todayISO();
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() + i);
-    return d;
-  });
-
-  return (
-    <Card
-      className="order-4 lg:order-none lg:col-start-9 lg:row-start-1 lg:col-span-4 rounded-3xl animate-stagger"
-      style={{ "--stagger": 1 } as React.CSSProperties}
-    >
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm font-medium text-muted-foreground">This week</CardTitle>
-      </CardHeader>
-      <CardContent className="flex justify-between gap-1 pt-0">
-        {days.map((d) => {
-          const iso = localISO(d);
-          const isToday = iso === today;
-          const hasExpiry = expiringAll.some((m) => m.expiry_date === iso);
-          return (
-            <div
-              key={iso}
-              className={cn(
-                "flex-1 flex flex-col items-center gap-1.5 rounded-2xl py-2",
-                isToday ? "bg-primary text-primary-foreground" : "text-foreground",
-              )}
-            >
-              <span className={cn("text-[10px] uppercase tracking-wide", isToday ? "text-primary-foreground/80" : "text-muted-foreground")}>
-                {d.toLocaleDateString(undefined, { weekday: "short" }).slice(0, 2)}
-              </span>
-              <span className="text-sm font-semibold tabular-nums">{d.getDate()}</span>
-              <span className={cn("h-1.5 w-1.5 rounded-full", hasExpiry ? (isToday ? "bg-primary-foreground" : "bg-primary") : "bg-transparent")} />
-            </div>
-          );
-        })}
-      </CardContent>
-    </Card>
-  );
-}
-
 function ExpiringListCard({ expiringList, expiringCount }: { expiringList: DashboardData["expiringList"]; expiringCount: number }) {
   return (
     <Card
-      className="order-5 lg:order-none lg:col-start-9 lg:row-start-2 lg:col-span-4 rounded-3xl animate-stagger flex flex-col"
-      style={{ "--stagger": 2 } as React.CSSProperties}
+      className="rounded-3xl animate-stagger flex flex-col"
+      style={{ "--stagger": 1 } as React.CSSProperties}
     >
       <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-sm font-medium text-muted-foreground">Expiring this week</CardTitle>
@@ -312,8 +240,8 @@ function ExpiringListCard({ expiringList, expiringCount }: { expiringList: Dashb
 function RevenueCard({ revenueMTD }: { revenueMTD: number }) {
   return (
     <Card
-      className="order-6 lg:order-none lg:col-start-1 lg:row-start-3 lg:col-span-8 rounded-3xl animate-stagger"
-      style={{ "--stagger": 3 } as React.CSSProperties}
+      className="rounded-3xl animate-stagger"
+      style={{ "--stagger": 2 } as React.CSSProperties}
     >
       <CardContent className="p-5 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -340,27 +268,31 @@ function DashboardPage() {
 
   if (isLoading || !data) {
     return (
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <Skeleton className="order-1 lg:col-span-8 h-48 rounded-3xl" />
-        <Skeleton className="order-4 lg:col-start-9 lg:col-span-4 h-32 rounded-3xl" />
-        <div className="order-2 lg:col-start-1 lg:row-start-2 lg:col-span-8 grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <Skeleton className="col-span-2 h-[132px] rounded-3xl" />
-          {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-[132px] rounded-2xl" />)}
+      <div className="flex flex-col lg:flex-row gap-4 items-start">
+        <div className="flex flex-col gap-4 w-full lg:w-2/3">
+          <Skeleton className="h-48 rounded-3xl" />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <Skeleton className="col-span-2 h-[132px] rounded-3xl" />
+            {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-[132px] rounded-2xl" />)}
+          </div>
+          {isAdmin ? <Skeleton className="h-20 rounded-3xl" /> : null}
         </div>
-        <Skeleton className="order-5 lg:col-start-9 lg:row-start-2 lg:col-span-4 h-56 rounded-3xl" />
-        {isAdmin ? <Skeleton className="order-6 lg:col-start-1 lg:row-start-3 lg:col-span-8 h-20 rounded-3xl" /> : null}
+        <Skeleton className="w-full lg:w-1/3 h-56 rounded-3xl" />
       </div>
     );
   }
 
   return (
     <div>
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <HeroCard data={data} />
-        <WeekStrip expiringAll={data.expiringAll} />
-        <StatsGrid data={data} />
-        <ExpiringListCard expiringList={data.expiringList} expiringCount={data.expiringCount} />
-        {isAdmin ? <RevenueCard revenueMTD={revenueMTD ?? 0} /> : null}
+      <div className="flex flex-col lg:flex-row gap-4 items-start">
+        <div className="flex flex-col gap-4 w-full lg:w-2/3">
+          <HeroCard data={data} />
+          <StatsGrid data={data} />
+          {isAdmin ? <RevenueCard revenueMTD={revenueMTD ?? 0} /> : null}
+        </div>
+        <div className="w-full lg:w-1/3">
+          <ExpiringListCard expiringList={data.expiringList} expiringCount={data.expiringCount} />
+        </div>
       </div>
 
       <LeadsWidget />
@@ -418,7 +350,7 @@ function LeadsWidget() {
   };
 
   return (
-    <div className="grid gap-6 md:grid-cols-3 mt-6">
+    <div className="grid gap-6 md:grid-cols-3 mt-6 items-start">
       <Card className="md:col-span-2 rounded-3xl">
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
