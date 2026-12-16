@@ -12,7 +12,7 @@ import { useSession } from "@/hooks/use-session";
 import { CountUp } from "@/components/count-up";
 import { cn } from "@/lib/utils";
 import {
-  Users, AlertTriangle, UserPlus, ArrowRight, Plus, Receipt, MessageCircle,
+  AlertTriangle, UserPlus, ArrowRight, Plus, Receipt, MessageCircle,
   Bell, Dumbbell, Snowflake, TrendingUp,
 } from "lucide-react";
 
@@ -39,14 +39,6 @@ function useGreetingName() {
   return data ?? null;
 }
 
-function useRecentJoins() {
-  return useQuery({
-    queryKey: ["dashboard-recent-joins"],
-    queryFn: async () =>
-      (await supabase.from("members").select("id, full_name, photo_url").is("deleted_at", null).order("created_at", { ascending: false }).limit(5)).data ?? [],
-  });
-}
-
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
     meta: [
@@ -68,7 +60,7 @@ function useDashboard() {
       const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
       const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
 
-      const [members, totalMembers, expiring, joins, frozen, ptToday, duePayments, stagesRes, leadsRes, revenueRes] = await Promise.all([
+      const [members, totalMembers, expiring, joins, frozen, ptToday, duePayments, stagesRes, leadsRes] = await Promise.all([
         supabase.from("members").select("id", { count: "exact", head: true }).is("deleted_at", null).is("frozen_at", null).gte("expiry_date", today),
         // Head-only count — no rows downloaded — used only for the Active
         // Members progress arc's denominator.
@@ -80,8 +72,6 @@ function useDashboard() {
         supabase.from("invoices").select("id", { count: "exact", head: true }).is("deleted_at", null).neq("status", "paid").lte("issued_at", todayEnd),
         supabase.from("lead_stages").select("id, follow_up_days"),
         supabase.from("leads").select("id, stage_id, last_contacted_at, next_follow_up_at, created_at, converted_member_id").is("deleted_at", null),
-        // Revenue (MTD) — same logic as billing.tsx's BillingFinancialOverview.
-        supabase.from("payments").select("amount, paid_at").is("deleted_at", null).gte("paid_at", monthStartTs),
       ]);
 
       const stages = stagesRes.data ?? [];
@@ -96,8 +86,6 @@ function useDashboard() {
         return nowMs - new Date(anchor).getTime() > stage.follow_up_days * 86400000;
       }).length;
 
-      const revenueMTD = (revenueRes.data ?? []).reduce((s, r) => s + Number(r.amount), 0);
-
       return {
         activeCount: members.count ?? 0,
         totalMembers: totalMembers.count ?? 0,
@@ -111,9 +99,24 @@ function useDashboard() {
         ptToday: ptToday.count ?? 0,
         duePayments: duePayments.count ?? 0,
         followUpsDue,
-        revenueMTD,
         in7,
       };
+    },
+  });
+}
+
+// Admin-only, exactly like Billing's own Revenue (MTD) tile — gated via
+// `enabled` so the query never runs at all for non-admins, not just hidden
+// in the UI. Kept separate from useDashboard() for that reason.
+function useRevenueMTD(enabled: boolean) {
+  return useQuery({
+    queryKey: ["dashboard-revenue-mtd"],
+    enabled,
+    queryFn: async () => {
+      const now = new Date();
+      const monthStartTs = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+      const { data } = await supabase.from("payments").select("amount, paid_at").is("deleted_at", null).gte("paid_at", monthStartTs);
+      return (data ?? []).reduce((s, r) => s + Number(r.amount), 0);
     },
   });
 }
@@ -138,7 +141,6 @@ function ProgressArc({ pct, size = 52 }: { pct: number; size?: number }) {
 
 function HeroCard({ data }: { data: DashboardData }) {
   const firstName = useGreetingName();
-  const { data: recentJoins } = useRecentJoins();
 
   return (
     <Card
@@ -156,17 +158,6 @@ function HeroCard({ data }: { data: DashboardData }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {recentJoins && recentJoins.length > 0 ? (
-            <div className="flex items-center -space-x-3" title="Recently joined members">
-              {recentJoins.map((m) => (
-                <Avatar key={m.id} className="h-9 w-9 border-2 border-background">
-                  {m.photo_url ? <img src={m.photo_url} alt={m.full_name ?? ""} /> : null}
-                  <AvatarFallback className="text-xs">{initials(m.full_name)}</AvatarFallback>
-                </Avatar>
-              ))}
-            </div>
-          ) : null}
-          <div className="flex-1" />
           <Button asChild size="sm" variant="outline" className="bg-white/80 border-foreground/15 text-foreground hover:bg-white">
             <Link to="/billing/new"><Receipt className="h-4 w-4 mr-1" /> New invoice</Link>
           </Button>
@@ -179,25 +170,17 @@ function HeroCard({ data }: { data: DashboardData }) {
   );
 }
 
-function ActiveMembersTile({ active, total, index }: { active: number; total: number; index: number }) {
+function ActiveMembersTile({ active, total }: { active: number; total: number }) {
   const pct = total > 0 ? active / total : 0;
   return (
-    <Link
-      to="/members" search={{ status: "active" }}
-      className="order-2 lg:order-none lg:col-start-1 lg:row-start-2 lg:col-span-4 block"
-    >
-      <Card className="card-hover rounded-3xl h-full animate-stagger" style={{ "--stagger": Math.min(index, 5) } as React.CSSProperties}>
-        <CardContent className="p-5 flex flex-col h-full justify-between gap-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="text-sm text-muted-foreground">Active members</div>
-              <div className="text-3xl font-display font-bold tracking-tight mt-1"><CountUp value={active} /></div>
-            </div>
-            <ProgressArc pct={pct} />
+    <Link to="/members" search={{ status: "active" }} className="col-span-2 block">
+      <Card className="card-hover rounded-3xl h-[132px] animate-stagger" style={{ "--stagger": 0 } as React.CSSProperties}>
+        <CardContent className="p-5 h-full flex items-center justify-between gap-4">
+          <div>
+            <div className="text-sm text-muted-foreground">Active members</div>
+            <div className="text-3xl font-display font-bold tracking-tight mt-1"><CountUp value={active} /></div>
           </div>
-          <div className="h-9 w-9 rounded-full bg-primary/10 text-primary flex items-center justify-center">
-            <Users className="h-4 w-4" />
-          </div>
+          <ProgressArc pct={pct} size={64} />
         </CardContent>
       </Card>
     </Link>
@@ -212,18 +195,45 @@ function SmallStat({
 }) {
   return (
     <Link to={to} search={search} className="block">
-      <Card className="card-hover rounded-2xl h-full animate-stagger" style={{ "--stagger": Math.min(index, 5) } as React.CSSProperties}>
-        <CardContent className="p-4 flex items-center justify-between gap-2">
-          <div>
-            <div className="text-xs text-muted-foreground">{title}</div>
-            <div className="text-xl font-display font-bold tracking-tight mt-0.5"><CountUp value={value} /></div>
-          </div>
+      <Card className="card-hover rounded-2xl h-[132px] animate-stagger" style={{ "--stagger": Math.min(index, 5) } as React.CSSProperties}>
+        <CardContent className="p-4 h-full flex flex-col justify-between">
           <div className={`h-8 w-8 rounded-full flex items-center justify-center shrink-0 ${tone}`}>
             <Icon className="h-3.5 w-3.5" />
+          </div>
+          <div>
+            <div className="text-xs text-muted-foreground truncate">{title}</div>
+            <div className="text-xl font-display font-bold tracking-tight mt-0.5"><CountUp value={value} /></div>
           </div>
         </CardContent>
       </Card>
     </Link>
+  );
+}
+
+// Active Members + the 6 small stats live in ONE grid (2 cols mobile/tablet,
+// 4 at desktop). col-span-2 on Active Members is 100% width at 2 columns
+// and 50% at 4 — same class produces both "full width on top" (mobile) and
+// "spans 2 of 4" (desktop) with no responsive override or explicit
+// row/order placement needed; DOM order + col-span alone produce the
+// required row1 (Active[2] + Expiring + Follow-ups) / row2 (the other 4)
+// split at desktop.
+function StatsGrid({ data }: { data: DashboardData }) {
+  const smallStats: Array<{ title: string; value: number; icon: React.ComponentType<{ className?: string }>; tone: string; to: string; search?: Record<string, unknown> }> = [
+    { title: "Expiring in 7d", value: data.expiringCount, icon: AlertTriangle, tone: "bg-warning/15 text-warning", to: "/members", search: { status: "expiring_soon" } },
+    { title: "Follow-ups due", value: data.followUpsDue, icon: Bell, tone: "bg-destructive/10 text-destructive", to: "/leads", search: { due: true } },
+    { title: "PT sessions today", value: data.ptToday, icon: Dumbbell, tone: "bg-chart-3/15 text-chart-3", to: "/pt", search: { today: true } },
+    { title: "Frozen memberships", value: data.frozenCount, icon: Snowflake, tone: "bg-muted text-muted-foreground", to: "/members", search: { status: "frozen" } },
+    { title: "New joins (MTD)", value: data.newJoins, icon: UserPlus, tone: "bg-success/15 text-success", to: "/members", search: { status: "new_mtd" } },
+    { title: "Invoices pending", value: data.duePayments, icon: Receipt, tone: "bg-warning/15 text-warning", to: "/billing", search: { pending: true } },
+  ];
+
+  return (
+    <div className="order-2 lg:order-none lg:col-start-1 lg:row-start-2 lg:col-span-8 grid grid-cols-2 lg:grid-cols-4 gap-3 items-start">
+      <ActiveMembersTile active={data.activeCount} total={data.totalMembers} />
+      {smallStats.map((s, i) => (
+        <SmallStat key={s.title} {...s} index={i + 1} />
+      ))}
+    </div>
   );
 }
 
@@ -302,7 +312,7 @@ function ExpiringListCard({ expiringList, expiringCount }: { expiringList: Dashb
 function RevenueCard({ revenueMTD }: { revenueMTD: number }) {
   return (
     <Card
-      className="order-6 lg:order-none lg:col-start-1 lg:row-start-3 lg:col-span-12 rounded-3xl animate-stagger"
+      className="order-6 lg:order-none lg:col-start-1 lg:row-start-3 lg:col-span-8 rounded-3xl animate-stagger"
       style={{ "--stagger": 3 } as React.CSSProperties}
     >
       <CardContent className="p-5 flex items-center justify-between gap-4">
@@ -325,47 +335,32 @@ function RevenueCard({ revenueMTD }: { revenueMTD: number }) {
 
 function DashboardPage() {
   const { data, isLoading } = useDashboard();
+  const { isAdmin } = useSession();
+  const { data: revenueMTD } = useRevenueMTD(isAdmin);
 
   if (isLoading || !data) {
     return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Skeleton className="order-1 lg:col-span-8 h-48 rounded-3xl" />
         <Skeleton className="order-4 lg:col-start-9 lg:col-span-4 h-32 rounded-3xl" />
-        <Skeleton className="order-2 lg:col-start-1 lg:row-start-2 lg:col-span-4 h-40 rounded-3xl" />
-        <div className="order-3 lg:col-start-5 lg:row-start-2 lg:col-span-4 grid grid-cols-2 lg:grid-cols-3 gap-3">
-          {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-[76px] rounded-2xl" />)}
+        <div className="order-2 lg:col-start-1 lg:row-start-2 lg:col-span-8 grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <Skeleton className="col-span-2 h-[132px] rounded-3xl" />
+          {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-[132px] rounded-2xl" />)}
         </div>
         <Skeleton className="order-5 lg:col-start-9 lg:row-start-2 lg:col-span-4 h-56 rounded-3xl" />
-        <Skeleton className="order-6 lg:col-span-12 h-20 rounded-3xl" />
+        {isAdmin ? <Skeleton className="order-6 lg:col-start-1 lg:row-start-3 lg:col-span-8 h-20 rounded-3xl" /> : null}
       </div>
     );
   }
-
-  const smallStats = [
-    { title: "Expiring in 7d", value: data.expiringCount, icon: AlertTriangle, tone: "bg-warning/15 text-warning", to: "/members", search: { status: "expiring_soon" } },
-    { title: "Follow-ups due", value: data.followUpsDue, icon: Bell, tone: "bg-destructive/10 text-destructive", to: "/leads", search: { due: true } },
-    { title: "PT sessions today", value: data.ptToday, icon: Dumbbell, tone: "bg-chart-3/15 text-chart-3", to: "/pt", search: { today: true } },
-    { title: "Frozen memberships", value: data.frozenCount, icon: Snowflake, tone: "bg-muted text-muted-foreground", to: "/members", search: { status: "frozen" } },
-    { title: "New joins (MTD)", value: data.newJoins, icon: UserPlus, tone: "bg-success/15 text-success", to: "/members", search: { status: "new_mtd" } },
-    { title: "Invoices pending", value: data.duePayments, icon: Receipt, tone: "bg-warning/15 text-warning", to: "/billing", search: { pending: true } },
-  ];
 
   return (
     <div>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <HeroCard data={data} />
         <WeekStrip expiringAll={data.expiringAll} />
-
-        <ActiveMembersTile active={data.activeCount} total={data.totalMembers} index={0} />
-
-        <div className="order-3 lg:order-none lg:col-start-5 lg:row-start-2 lg:col-span-4 grid grid-cols-2 lg:grid-cols-3 gap-3">
-          {smallStats.map((s, i) => (
-            <SmallStat key={s.title} {...s} index={i + 1} />
-          ))}
-        </div>
-
+        <StatsGrid data={data} />
         <ExpiringListCard expiringList={data.expiringList} expiringCount={data.expiringCount} />
-        <RevenueCard revenueMTD={data.revenueMTD} />
+        {isAdmin ? <RevenueCard revenueMTD={revenueMTD ?? 0} /> : null}
       </div>
 
       <LeadsWidget />
