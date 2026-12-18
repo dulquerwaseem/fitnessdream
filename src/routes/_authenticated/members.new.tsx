@@ -9,12 +9,15 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/page-header";
 import { MoneyInput } from "@/components/money-input";
-import { normalizePhone } from "@/lib/phone";
-import { addMonthsISO, fmtCurrency, todayISO } from "@/lib/format";
+import { normalizePhone, openWhatsApp } from "@/lib/phone";
+import { addMonthsISO, fmtCurrency, fmtDate, todayISO } from "@/lib/format";
+import { downloadInvoicePdf } from "@/lib/pdf";
 import { useSplitPayment, SplitPaymentFields } from "@/components/split-payment";
 import { toast } from "sonner";
+import { MessageCircle, Download, RefreshCcw } from "lucide-react";
 import { z } from "zod";
 
 const searchSchema = z.object({ leadId: z.string().optional() });
@@ -31,6 +34,19 @@ export const Route = createFileRoute("/_authenticated/members/new")({
   component: NewMemberPage,
 });
 
+type AddedState = {
+  memberId: string;
+  memberName: string;
+  phone: string;
+  total: number;
+  paid: number;
+  balance: number;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+  paymentRowIds: string[];
+  invoiceFailed: boolean;
+};
+
 function NewMemberPage() {
   const navigate = useNavigate();
   const { leadId } = Route.useSearch();
@@ -43,6 +59,10 @@ function NewMemberPage() {
     queryKey: ["lead-for-convert", leadId],
     enabled: !!leadId,
     queryFn: async () => (await supabase.from("leads").select("*").eq("id", leadId!).maybeSingle()).data,
+  });
+  const { data: gym } = useQuery({
+    queryKey: ["gym-settings"],
+    queryFn: async () => (await supabase.from("gym_settings").select("*").maybeSingle()).data,
   });
 
   const [form, setForm] = useState({
@@ -61,6 +81,9 @@ function NewMemberPage() {
   });
   const [saving, setSaving] = useState(false);
   const split = useSplitPayment();
+  const [added, setAdded] = useState<AddedState | null>(null);
+  const [waMessage, setWaMessage] = useState("");
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     if (lead) {
@@ -81,6 +104,69 @@ function NewMemberPage() {
   const overpaid = amountPaid > Number(form.total_fee) + 0.004;
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  const welcomeMessage = (invoiceNumber: string | null, total: number, paid: number, balance: number) => {
+    const trainerName = form.trainer_id && form.trainer_id !== UNASSIGNED
+      ? trainers?.find(t => t.id === form.trainer_id)?.full_name
+      : null;
+    const planLabel = chosenPlan?.name ?? "membership";
+    const endDate = expiry || addMonthsISO(form.start_date, 1 + form.bonus_months);
+    return `Welcome to Fitness Dream, ${form.full_name.trim()}! Your ${planLabel} membership is active from ${fmtDate(form.start_date)} to ${fmtDate(endDate)}. `
+      + `Invoice ${invoiceNumber ?? "pending"}: Total ${fmtCurrency(total)}, Paid ${fmtCurrency(paid)}, Balance ${fmtCurrency(balance)}. `
+      + (trainerName ? `Trainer: ${trainerName}. ` : "")
+      + "See you at the gym!";
+  };
+
+  // Attempts to create (or re-create, on retry) the membership invoice +
+  // invoice_items for an already-saved member, linking any payment rows
+  // that were recorded before the invoice existed. Returns the invoice
+  // id/number on success, or null on failure (never throws).
+  const createMembershipInvoice = async (memberId: string, paymentRowIds: string[]) => {
+    const total = Number(form.total_fee);
+    const { data: inv, error: invErr } = await supabase
+      .from("invoices")
+      .insert({
+        member_id: memberId,
+        subtotal: total,
+        total,
+        amount_paid: amountPaid,
+        status: amountPaid <= 0 ? "unpaid" : amountPaid >= total ? "paid" : "partial",
+        notes: `Membership: ${chosenPlan?.name ?? "custom"}${form.bonus_months ? ` (+${form.bonus_months} bonus month${form.bonus_months > 1 ? "s" : ""})` : ""}`,
+        period_start: form.start_date,
+        period_end: expiry || addMonthsISO(form.start_date, 1 + form.bonus_months),
+        paid_cash: split.cash,
+        paid_upi: split.upi,
+      })
+      .select("id, number")
+      .single();
+    if (invErr || !inv) return { invoiceId: null, invoiceNumber: null, error: invErr };
+
+    await supabase.from("invoice_items").insert({
+      invoice_id: inv.id,
+      description: `Membership — ${chosenPlan?.name ?? "custom"}`,
+      qty: 1,
+      unit_price: total,
+      amount: total,
+    });
+    if (paymentRowIds.length) {
+      await supabase.from("payments").update({ invoice_id: inv.id }).in("id", paymentRowIds);
+    }
+    return { invoiceId: inv.id as string, invoiceNumber: inv.number as string, error: null };
+  };
+
+  const retryInvoice = async () => {
+    if (!added) return;
+    setRetrying(true);
+    const result = await createMembershipInvoice(added.memberId, added.paymentRowIds);
+    setRetrying(false);
+    if (result.invoiceId) {
+      setAdded(a => a ? { ...a, invoiceId: result.invoiceId, invoiceNumber: result.invoiceNumber, invoiceFailed: false } : a);
+      setWaMessage(welcomeMessage(result.invoiceNumber, added.total, added.paid, added.balance));
+      toast.success("Invoice created");
+    } else {
+      toast.error("Invoice failed again", { description: result.error?.message });
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,35 +209,29 @@ function NewMemberPage() {
       return;
     }
 
-    // Auto-create invoice + payment
+    // Auto-create invoice + payment. Payments are written first (with no
+    // invoice_id yet) so the money is never lost even if the invoice step
+    // fails — createMembershipInvoice links them back in once it succeeds.
+    let invoiceId: string | null = null;
+    let invoiceNumber: string | null = null;
+    let invoiceFailed = false;
+    let paymentRowIds: string[] = [];
     if (Number(form.total_fee) > 0) {
-      const { data: inv } = await supabase
-        .from("invoices")
-        .insert({
-          member_id: member.id,
-          subtotal: Number(form.total_fee),
-          total: Number(form.total_fee),
-          amount_paid: amountPaid,
-          status: amountPaid <= 0 ? "unpaid" : amountPaid >= Number(form.total_fee) ? "paid" : "partial",
-          notes: `Membership: ${chosenPlan?.name ?? "custom"}${form.bonus_months ? ` (+${form.bonus_months} bonus month${form.bonus_months > 1 ? "s" : ""})` : ""}`,
-          period_start: form.start_date,
-          period_end: expiry || addMonthsISO(form.start_date, 1 + form.bonus_months),
-          paid_cash: split.cash,
-          paid_upi: split.upi,
-        })
-        .select("id")
-        .single();
-      if (inv) {
-        await supabase.from("invoice_items").insert({
-          invoice_id: inv.id,
-          description: `Membership — ${chosenPlan?.name ?? "custom"}`,
-          qty: 1,
-          unit_price: Number(form.total_fee),
-          amount: Number(form.total_fee),
+      const payRows = split.rows({ member_id: member.id, invoice_id: null as string | null });
+      if (payRows.length) {
+        const { data: insertedPays } = await supabase.from("payments").insert(payRows).select("id");
+        paymentRowIds = (insertedPays ?? []).map(p => p.id);
+      }
+      const result = await createMembershipInvoice(member.id, paymentRowIds);
+      invoiceId = result.invoiceId;
+      invoiceNumber = result.invoiceNumber;
+      invoiceFailed = !result.invoiceId;
+      if (invoiceFailed) {
+        toast.error("Member added but invoice failed", {
+          description: result.error?.message,
+          action: { label: "Retry", onClick: () => retryInvoice() },
         });
       }
-      const payRows = split.rows({ member_id: member.id, invoice_id: inv?.id ?? null });
-      if (payRows.length) await supabase.from("payments").insert(payRows);
     }
 
     if (leadId) {
@@ -170,8 +250,57 @@ function NewMemberPage() {
     }
 
     setSaving(false);
-    toast.success(leadId ? "Lead converted to member" : "Member added");
-    navigate({ to: "/members/$id", params: { id: member.id } });
+    if (!invoiceFailed) toast.success(leadId ? "Lead converted to member" : "Member added");
+    setWaMessage(welcomeMessage(invoiceNumber, Number(form.total_fee), amountPaid, balance));
+    setAdded({
+      memberId: member.id,
+      memberName: form.full_name.trim(),
+      phone: form.phone.trim(),
+      total: Number(form.total_fee),
+      paid: amountPaid,
+      balance,
+      invoiceId,
+      invoiceNumber,
+      paymentRowIds,
+      invoiceFailed,
+    });
+  };
+
+  const goToMember = () => {
+    if (!added) return;
+    navigate({ to: "/members/$id", params: { id: added.memberId } });
+  };
+
+  const sendWhatsApp = () => {
+    if (!added) return;
+    openWhatsApp(added.phone, waMessage, gym?.whatsapp_country_code ?? "91");
+  };
+
+  const downloadPdf = () => {
+    if (!added || !added.invoiceId || !added.invoiceNumber) return;
+    downloadInvoicePdf({
+      invoice: {
+        number: added.invoiceNumber,
+        issued_at: new Date().toISOString(),
+        subtotal: added.total,
+        total: added.total,
+        amount_paid: added.paid,
+        notes: null,
+        period_start: form.start_date,
+        period_end: expiry || addMonthsISO(form.start_date, 1 + form.bonus_months),
+      },
+      items: [{
+        description: `Membership — ${chosenPlan?.name ?? "custom"}`,
+        qty: 1, unit_price: added.total, amount: added.total,
+      }],
+      member: { full_name: added.memberName, phone: added.phone },
+      gym: gym as any,
+      paymentSplit: {
+        ...(split.cash > 0 ? { cash: split.cash } : {}),
+        ...(split.upi > 0 ? { upi: split.upi } : {}),
+        ...(split.card > 0 ? { card: split.card } : {}),
+      },
+    });
   };
 
   return (
@@ -239,6 +368,62 @@ function NewMemberPage() {
           <Button type="submit" className="gradient-primary text-primary-foreground" disabled={saving || overpaid}>{saving ? "Saving…" : "Create member"}</Button>
         </div>
       </form>
+
+      <Dialog open={!!added} onOpenChange={(open) => { if (!open) goToMember(); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Member added</DialogTitle>
+            <DialogDescription>
+              {added?.invoiceFailed
+                ? "The member was saved, but the invoice could not be created yet."
+                : "The member and invoice were created successfully."}
+            </DialogDescription>
+          </DialogHeader>
+          {added ? (
+            <div className="grid gap-3">
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div className="space-y-0.5">
+                  <div className="text-xs text-muted-foreground">Invoice</div>
+                  <div className="font-semibold">{added.invoiceNumber ? `#${added.invoiceNumber}` : "Not created yet"}</div>
+                </div>
+                <div className="space-y-0.5">
+                  <div className="text-xs text-muted-foreground">Total</div>
+                  <div className="font-semibold">{fmtCurrency(added.total)}</div>
+                </div>
+                <div className="space-y-0.5">
+                  <div className="text-xs text-muted-foreground">Paid</div>
+                  <div className="font-semibold text-success">{fmtCurrency(added.paid)}</div>
+                </div>
+                <div className="space-y-0.5">
+                  <div className="text-xs text-muted-foreground">Balance</div>
+                  <div className="font-semibold text-destructive">{fmtCurrency(added.balance)}</div>
+                </div>
+              </div>
+
+              {added.invoiceFailed ? (
+                <Button type="button" variant="outline" onClick={retryInvoice} disabled={retrying} className="gap-1">
+                  <RefreshCcw className="h-3.5 w-3.5" /> {retrying ? "Retrying…" : "Retry invoice"}
+                </Button>
+              ) : null}
+
+              <div className="space-y-2">
+                <Label>Welcome message (editable)</Label>
+                <Textarea value={waMessage} onChange={(e) => setWaMessage(e.target.value)} rows={5} />
+              </div>
+            </div>
+          ) : null}
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button type="button" variant="outline" onClick={goToMember} className="sm:mr-auto">Skip</Button>
+            <Button type="button" variant="outline" onClick={downloadPdf} disabled={!added?.invoiceId} className="gap-1">
+              <Download className="h-3.5 w-3.5" /> Download invoice PDF
+            </Button>
+            <Button type="button" onClick={sendWhatsApp} className="gap-1 gradient-primary text-primary-foreground">
+              <MessageCircle className="h-3.5 w-3.5" /> Send on WhatsApp
+            </Button>
+            <Button type="button" variant="outline" onClick={goToMember}>View member</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
