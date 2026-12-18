@@ -33,7 +33,7 @@ export function AppTopbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) 
       {isDashboard ? (
         <div className="flex items-center gap-3">
           <Button asChild size="sm" variant="outline" className="hidden md:inline-flex">
-            <a href="/billing/new"><ReceiptIndianRupee className="h-4 w-4 mr-1" /> New invoice</a>
+            <Link to="/billing/new"><ReceiptIndianRupee className="h-4 w-4 mr-1" /> New invoice</Link>
           </Button>
           <Button asChild size="sm" className="hidden md:inline-flex">
             <Link to="/members/new"><Plus className="h-4 w-4 mr-1" /> Add member</Link>

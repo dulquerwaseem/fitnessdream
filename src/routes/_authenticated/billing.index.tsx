@@ -23,7 +23,7 @@ const billingSearchSchema = z.object({
   pending: z.boolean().optional().catch(undefined),
 });
 
-export const Route = createFileRoute("/_authenticated/billing")({
+export const Route = createFileRoute("/_authenticated/billing/")({
   validateSearch: (s) => billingSearchSchema.parse(s),
   head: () => ({
     meta: [
