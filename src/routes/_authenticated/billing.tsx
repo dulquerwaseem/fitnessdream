@@ -13,7 +13,7 @@ import { buildPaymentSplit, downloadInvoicePdf, printInvoicePdf, shareInvoicePdf
 import { useSession } from "@/hooks/use-session";
 import { CountUp } from "@/components/count-up";
 import { toast } from "sonner";
-import { Plus, Printer, Receipt, Send, TrendingUp, Wallet } from "lucide-react";
+import { Plus, Printer, ReceiptIndianRupee, Send, TrendingUp, Wallet } from "lucide-react";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid,
 } from "recharts";
@@ -99,7 +99,7 @@ function BillingPage() {
         <div className="grid gap-3">{Array.from({length:5}).map((_,i)=> <Skeleton key={i} className="h-16 rounded-xl" />)}</div>
       ) : (filtered.length === 0) ? (
         <Card className="border-dashed"><CardContent className="py-16 text-center">
-          <Receipt className="h-10 w-10 mx-auto text-muted-foreground mb-3" />
+          <ReceiptIndianRupee className="h-10 w-10 mx-auto text-muted-foreground mb-3" />
           <p className="text-muted-foreground mb-3">No invoices {modeFilter !== "all" ? `for ${modeFilter}` : "yet"}.</p>
           {modeFilter === "all" && (
             <Button asChild className="gradient-primary text-primary-foreground"><Link to="/billing/new">Create first invoice</Link></Button>
@@ -111,7 +111,7 @@ function BillingPage() {
             <Link key={inv.id} to="/billing/$id" params={{ id: inv.id }}>
               <Card className="card-hover"><CardContent className="p-4 flex items-center gap-4">
                 <div className="h-10 w-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                  <Receipt className="h-4 w-4" />
+                  <ReceiptIndianRupee className="h-4 w-4" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">

@@ -1,5 +1,5 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { LogOut, Menu, Plus, Receipt, UserCircle } from "lucide-react";
+import { LogOut, Menu, Plus, ReceiptIndianRupee, UserCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -31,9 +31,9 @@ export function AppTopbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) 
         <Menu className="h-5 w-5" />
       </Button>
       {isDashboard ? (
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           <Button asChild size="sm" variant="outline" className="hidden md:inline-flex">
-            <a href="/billing/new"><Receipt className="h-4 w-4 mr-1" /> New invoice</a>
+            <a href="/billing/new"><ReceiptIndianRupee className="h-4 w-4 mr-1" /> New invoice</a>
           </Button>
           <Button asChild size="sm" className="hidden md:inline-flex">
             <Link to="/members/new"><Plus className="h-4 w-4 mr-1" /> Add member</Link>

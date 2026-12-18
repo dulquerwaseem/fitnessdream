@@ -11,7 +11,7 @@ import { openWhatsApp, renderTemplate } from "@/lib/phone";
 import { useSession } from "@/hooks/use-session";
 import { CountUp } from "@/components/count-up";
 import {
-  AlertTriangle, UserPlus, ArrowRight, Receipt, MessageCircle,
+  AlertTriangle, UserPlus, ArrowRight, ReceiptIndianRupee, MessageCircle,
   Bell, Dumbbell, Snowflake, TrendingUp, Users,
 } from "lucide-react";
 
@@ -126,7 +126,7 @@ function StatsGrid({ data, isAdmin, revenueMTD }: { data: DashboardData; isAdmin
     { title: "PT sessions today", value: data.ptToday, icon: Dumbbell, tone: "bg-chart-3/15 text-chart-3", to: "/pt", search: { today: true } },
     { title: "Frozen memberships", value: data.frozenCount, icon: Snowflake, tone: "bg-muted text-muted-foreground", to: "/members", search: { status: "frozen" } },
     { title: "New joins (MTD)", value: data.newJoins, icon: UserPlus, tone: "bg-success/15 text-success", to: "/members", search: { status: "new_mtd" } },
-    { title: "Invoices pending", value: data.duePayments, icon: Receipt, tone: "bg-warning/15 text-warning", to: "/billing", search: { pending: true } },
+    { title: "Invoices pending", value: data.duePayments, icon: ReceiptIndianRupee, tone: "bg-warning/15 text-warning", to: "/billing", search: { pending: true } },
   ];
   if (isAdmin) {
     tiles.push({ title: "Revenue (MTD)", value: revenueMTD, icon: TrendingUp, tone: "bg-success/15 text-success", to: "/billing", format: fmtCurrency });
@@ -303,7 +303,7 @@ function DashboardPage() {
 
   if (isLoading || !data) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 mt-4 lg:mt-5">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-[132px] rounded-2xl" />)}
         </div>
@@ -316,7 +316,7 @@ function DashboardPage() {
   }
 
   return (
-    <div>
+    <div className="mt-4 lg:mt-5">
       {/* Mobile: single column, DOM order = visual order. */}
       <div className="flex flex-col gap-4 lg:hidden">
         <StatsGrid data={data} isAdmin={isAdmin} revenueMTD={revenueMTD ?? 0} />
