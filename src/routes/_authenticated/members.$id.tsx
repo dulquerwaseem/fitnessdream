@@ -180,6 +180,17 @@ function MemberDetail() {
     return events.sort((a, b) => (a.at < b.at ? 1 : -1));
   }, [m, payments, invoices, ptEnrollments, messages, currency]);
 
+  // Unpaid/partial invoices only — a payment never applies to an already-paid
+  // one. Oldest first so the generic "Add payment" dialog can default to it.
+  // Must run unconditionally (before the isLoading/!m guards below) — every
+  // hook in this component has to fire on every render, loading or not.
+  const unpaidInvoices = useMemo(
+    () => (invoices ?? [])
+      .filter(i => i.status !== "paid")
+      .sort((a, b) => new Date(a.issued_at).getTime() - new Date(b.issued_at).getTime()),
+    [invoices],
+  );
+
   if (isLoading) return <div><Skeleton className="h-40 rounded-xl" /></div>;
   if (!m) return <div className="text-center py-16 text-muted-foreground">Member not found. <Link to="/members" className="text-primary story-link">Back to list</Link></div>;
 
@@ -289,15 +300,6 @@ function MemberDetail() {
     setEditOpen(false);
     qc.invalidateQueries({ queryKey: ["member", id] });
   };
-
-  // Unpaid/partial invoices only — a payment never applies to an already-paid
-  // one. Oldest first so the generic "Add payment" dialog can default to it.
-  const unpaidInvoices = useMemo(
-    () => (invoices ?? [])
-      .filter(i => i.status !== "paid")
-      .sort((a, b) => new Date(a.issued_at).getTime() - new Date(b.issued_at).getTime()),
-    [invoices],
-  );
 
   const openPayForInvoice = (inv: any) => {
     setPayInvoiceId(inv.id);
