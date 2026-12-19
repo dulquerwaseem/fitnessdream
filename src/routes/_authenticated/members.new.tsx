@@ -370,7 +370,7 @@ function NewMemberPage() {
       </form>
 
       <Dialog open={!!added} onOpenChange={(open) => { if (!open) goToMember(); }}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-xl">
           <DialogHeader>
             <DialogTitle>Member added</DialogTitle>
             <DialogDescription>
@@ -380,47 +380,52 @@ function NewMemberPage() {
             </DialogDescription>
           </DialogHeader>
           {added ? (
-            <div className="grid gap-3">
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <div className="space-y-0.5">
+            <div className="grid gap-3 min-w-0">
+              <div className="grid grid-cols-2 gap-3 text-sm min-w-0">
+                <div className="space-y-0.5 min-w-0">
                   <div className="text-xs text-muted-foreground">Invoice</div>
-                  <div className="font-semibold">{added.invoiceNumber ? `#${added.invoiceNumber}` : "Not created yet"}</div>
+                  <div className="font-semibold truncate">{added.invoiceNumber ? `#${added.invoiceNumber}` : "Not created yet"}</div>
                 </div>
-                <div className="space-y-0.5">
+                <div className="space-y-0.5 min-w-0">
                   <div className="text-xs text-muted-foreground">Total</div>
-                  <div className="font-semibold">{fmtCurrency(added.total)}</div>
+                  <div className="font-semibold truncate">{fmtCurrency(added.total)}</div>
                 </div>
-                <div className="space-y-0.5">
+                <div className="space-y-0.5 min-w-0">
                   <div className="text-xs text-muted-foreground">Paid</div>
-                  <div className="font-semibold text-success">{fmtCurrency(added.paid)}</div>
+                  <div className="font-semibold text-success truncate">{fmtCurrency(added.paid)}</div>
                 </div>
-                <div className="space-y-0.5">
+                <div className="space-y-0.5 min-w-0">
                   <div className="text-xs text-muted-foreground">Balance</div>
-                  <div className="font-semibold text-destructive">{fmtCurrency(added.balance)}</div>
+                  <div className="font-semibold text-destructive truncate">{fmtCurrency(added.balance)}</div>
                 </div>
               </div>
 
               {added.invoiceFailed ? (
-                <Button type="button" variant="outline" onClick={retryInvoice} disabled={retrying} className="gap-1">
+                <Button type="button" variant="outline" onClick={retryInvoice} disabled={retrying} className="gap-1 w-full sm:w-auto">
                   <RefreshCcw className="h-3.5 w-3.5" /> {retrying ? "Retrying…" : "Retry invoice"}
                 </Button>
               ) : null}
 
-              <div className="space-y-2">
+              <div className="space-y-2 min-w-0">
                 <Label>Welcome message (editable)</Label>
-                <Textarea value={waMessage} onChange={(e) => setWaMessage(e.target.value)} rows={5} />
+                <Textarea
+                  value={waMessage}
+                  onChange={(e) => setWaMessage(e.target.value)}
+                  rows={5}
+                  className="w-full resize-y max-h-60"
+                />
               </div>
             </div>
           ) : null}
-          <DialogFooter className="flex-col sm:flex-row gap-2">
-            <Button type="button" variant="outline" onClick={goToMember} className="sm:mr-auto">Skip</Button>
-            <Button type="button" variant="outline" onClick={downloadPdf} disabled={!added?.invoiceId} className="gap-1">
-              <Download className="h-3.5 w-3.5" /> Download invoice PDF
-            </Button>
-            <Button type="button" onClick={sendWhatsApp} className="gap-1 gradient-primary text-primary-foreground">
+          <DialogFooter className="flex flex-row flex-wrap gap-2 sm:justify-end sm:space-x-0">
+            <Button type="button" onClick={sendWhatsApp} className="w-full sm:w-auto gap-1 gradient-primary text-primary-foreground">
               <MessageCircle className="h-3.5 w-3.5" /> Send on WhatsApp
             </Button>
-            <Button type="button" variant="outline" onClick={goToMember}>View member</Button>
+            <Button type="button" variant="outline" onClick={downloadPdf} disabled={!added?.invoiceId} className="w-full sm:w-auto gap-1">
+              <Download className="h-3.5 w-3.5" /> Download invoice PDF
+            </Button>
+            <Button type="button" variant="outline" onClick={goToMember} className="w-full sm:w-auto">View member</Button>
+            <Button type="button" variant="outline" onClick={goToMember} className="w-full sm:w-auto">Skip</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
