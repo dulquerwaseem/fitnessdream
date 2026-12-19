@@ -51,7 +51,7 @@ function MembersPage() {
   const [sort, setSort] = useState<SortKey>(search.status === "expiring_soon" ? "expiry" : search.status === "new_mtd" ? "join" : "expiry");
   const debouncedQ = useDebouncedValue(q, 300);
 
-  const status = (search.status ?? "all") as StatusFilter;
+  const status = (search.status ?? "active") as StatusFilter;
   const trainerFilter = search.trainer ?? "all";
   const { data: trainers } = useTrainers();
 
