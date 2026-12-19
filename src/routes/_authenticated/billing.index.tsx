@@ -9,10 +9,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/page-header";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fmtCurrency, fmtDate, localISO } from "@/lib/format";
-import { buildPaymentSplit, downloadInvoicePdf, printInvoicePdf, shareInvoicePdfFile } from "@/lib/pdf";
+import { buildPaymentSplit, printInvoicePdf } from "@/lib/pdf";
+import { shareInvoiceOnWhatsApp } from "@/lib/invoice-share";
 import { useSession } from "@/hooks/use-session";
 import { CountUp } from "@/components/count-up";
-import { toast } from "sonner";
 import { Plus, Printer, ReceiptIndianRupee, Send, TrendingUp, Wallet } from "lucide-react";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid,
@@ -147,20 +147,23 @@ function BillingPage() {
                     ]);
                     const { data: gym } = await supabase.from("gym_settings").select("*").maybeSingle();
                     if (!full) return;
-                    const args = {
+                    const member = (full as any).members ?? null;
+                    await shareInvoiceOnWhatsApp({
+                      invoiceId: inv.id,
                       invoice: full as any,
                       items: (items ?? []) as any,
-                      member: (full as any).members ?? null,
+                      member,
                       gym: gym as any,
                       paymentSplit: buildPaymentSplit(pays ?? [], full),
-                      trainerName: (full as any).members?.trainer?.full_name ?? null,
+                      trainerName: member?.trainer?.full_name ?? null,
                       payments: pays ?? [],
-                    };
-                    const shared = await shareInvoicePdfFile(args);
-                    if (!shared) {
-                      downloadInvoicePdf(args);
-                      toast.message("Sharing not supported — downloaded PDF instead.");
-                    }
+                      memberId: full.member_id,
+                      memberName: member?.full_name,
+                      memberPhone: member?.phone,
+                      whatsappCountryCode: gym?.whatsapp_country_code,
+                      gymName: gym?.name,
+                      customTemplate: (gym?.templates as any)?.invoice,
+                    });
                   }}
                 >
                   <Send className="h-4 w-4" />

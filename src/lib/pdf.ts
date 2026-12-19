@@ -32,7 +32,7 @@ export type InvoicePdfInput = {
   payments?: Array<{ date: string; mode: string; amount: number }>;
 };
 
-type InvoiceArgs = {
+export type InvoiceArgs = {
   invoice: {
     number: string; issued_at: string; subtotal: number; total: number; amount_paid: number; notes: string | null;
     period_start?: string | null; period_end?: string | null;
@@ -124,36 +124,6 @@ export function printInvoicePdf(args: Parameters<typeof downloadInvoicePdf>[0]) 
   if (!w) {
     // Popup blocked — fall back to same-tab navigation
     window.location.href = url as unknown as string;
-  }
-}
-
-/**
- * Try to share the invoice PDF as a real file via Web Share API.
- * Returns true when the native share panel was invoked (or user cancelled it),
- * false when the browser cannot share files — caller should run fallback.
- */
-export async function shareInvoicePdfFile(
-  args: Parameters<typeof downloadInvoicePdf>[0]
-): Promise<boolean> {
-  const doc = generateInvoicePdf(toPdfInput(args));
-  const blob = doc.output("blob");
-  const filename = `invoice-${args.invoice.number}.pdf`;
-  const file = new File([blob], filename, { type: "application/pdf" });
-  const nav = typeof navigator !== "undefined" ? (navigator as Navigator & { canShare?: (d: ShareData) => boolean }) : null;
-  if (!nav || typeof nav.share !== "function" || typeof nav.canShare !== "function") return false;
-  const shareData: ShareData = {
-    files: [file],
-    title: `Invoice ${args.invoice.number}`,
-    text: `Invoice ${args.invoice.number}`,
-  };
-  if (!nav.canShare(shareData)) return false;
-  try {
-    await nav.share(shareData);
-    return true;
-  } catch (e: unknown) {
-    // AbortError means user dismissed the share sheet — treat as handled.
-    if (e && typeof e === "object" && "name" in e && (e as { name: string }).name === "AbortError") return true;
-    return false;
   }
 }
 

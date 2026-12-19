@@ -12,7 +12,8 @@ import { PageHeader } from "@/components/page-header";
 import { MoneyInput } from "@/components/money-input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { fmtCurrency, fmtDate, fmtDateTime, gstSplit } from "@/lib/format";
-import { buildPaymentSplit, downloadInvoicePdf, printInvoicePdf, shareInvoicePdfFile } from "@/lib/pdf";
+import { buildPaymentSplit, printInvoicePdf } from "@/lib/pdf";
+import { shareInvoiceOnWhatsApp } from "@/lib/invoice-share";
 import { useSplitPayment, SplitPaymentFields, splitMismatch } from "@/components/split-payment";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -88,14 +89,22 @@ function InvoiceDetail() {
             <Button variant="outline" onClick={() => printInvoicePdf({ invoice: inv, items, member, gym, paymentSplit: buildPaymentSplit(pays ?? [], inv), trainerName, payments: pays ?? [] })}>
               <Printer className="h-4 w-4 mr-1" /> Print
             </Button>
-            <Button variant="outline" onClick={async () => {
-              const args = { invoice: inv, items, member, gym, paymentSplit: buildPaymentSplit(pays ?? [], inv), trainerName, payments: pays ?? [] };
-              const shared = await shareInvoicePdfFile(args);
-              if (!shared) {
-                downloadInvoicePdf(args);
-                toast.message("Sharing not supported in this browser — downloaded PDF instead.");
-              }
-            }}>
+            <Button variant="outline" onClick={() => shareInvoiceOnWhatsApp({
+              invoiceId: id,
+              invoice: inv,
+              items,
+              member,
+              gym,
+              paymentSplit: buildPaymentSplit(pays ?? [], inv),
+              trainerName,
+              payments: pays ?? [],
+              memberId: inv.member_id,
+              memberName: member?.full_name,
+              memberPhone: member?.phone,
+              whatsappCountryCode: gym?.whatsapp_country_code,
+              gymName: gym?.name,
+              customTemplate: (gym?.templates as any)?.invoice,
+            })}>
               <Send className="h-4 w-4 mr-1" /> Share Invoice
             </Button>
             {balance > 0 && (

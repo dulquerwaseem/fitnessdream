@@ -21,7 +21,8 @@ import {
 import { fmtCurrency, fmtDate, fmtDateTime, initials, addMonthsISO, addDaysISO, todayISO, localISO } from "@/lib/format";
 import { computeStatus } from "@/lib/member-status";
 import { normalizePhone, openWhatsApp, renderTemplate } from "@/lib/phone";
-import { buildPaymentSplit, downloadInvoicePdf, generateInvoicePdf, printInvoicePdf, toPdfInput } from "@/lib/pdf";
+import { buildPaymentSplit, downloadInvoicePdf, printInvoicePdf } from "@/lib/pdf";
+import { shareInvoiceOnWhatsApp } from "@/lib/invoice-share";
 import { splitMismatch, useSplitPayment, SplitPaymentFields } from "@/components/split-payment";
 import { softDelete } from "@/lib/soft-delete";
 import { useTrainers } from "@/hooks/use-trainers";
@@ -414,61 +415,27 @@ function MemberDetail() {
   };
 
   const shareInvoice = async (inv: any) => {
-    const t = toast.loading("Preparing invoice…");
-    let invoiceLink = "";
-    try {
-      const [{ data: items }, { data: invPays }] = await Promise.all([
-        supabase.from("invoice_items").select("*").eq("invoice_id", inv.id),
-        supabase.from("payments").select("mode, amount, paid_at").eq("invoice_id", inv.id).is("deleted_at", null),
-      ]);
-      const shareArgs = {
-        invoice: inv,
-        items: (items ?? []) as any,
-        member: { full_name: m.full_name ?? undefined, phone: m.phone ?? undefined },
-        gym: gym as any,
-        paymentSplit: buildPaymentSplit(invPays ?? [], inv),
-        trainerName: assignedTrainer?.full_name ?? null,
-        payments: invPays ?? [],
-      };
-      const { shareInvoicePdfFile } = await import("@/lib/pdf");
-      const shared = await shareInvoicePdfFile(shareArgs);
-      if (shared) {
-        toast.dismiss(t);
-        supabase.from("messages_log").insert({
-          member_id: id, channel: "whatsapp", template_key: "invoice", body: `Shared invoice #${inv.number}`,
-        }).then(() => qc.invalidateQueries({ queryKey: ["member-messages", id] }));
-        return;
-      }
-      const doc = generateInvoicePdf(toPdfInput(shareArgs));
-      const blob = doc.output("blob");
-      const path = `${id}/invoice-${inv.number}.pdf`;
-      const up = await supabase.storage.from("invoices").upload(path, blob, {
-        contentType: "application/pdf", upsert: true,
-      });
-      if (up.error) throw up.error;
-      const signed = await supabase.storage.from("invoices").createSignedUrl(path, 60 * 60 * 24 * 60);
-      if (signed.error) throw signed.error;
-      invoiceLink = signed.data.signedUrl;
-    } catch (e: any) {
-      toast.dismiss(t);
-      toast.error("Could not create invoice link: " + (e?.message ?? "unknown"));
-      return;
-    }
-    toast.dismiss(t);
-    const tpl = templates.invoice ?? "Hi {{name}}, your invoice #{{invoice_number}} for {{currency}}{{amount}} at {{gym}} is ready.\n\nView / download: {{invoice_link}}";
-    const withLink = tpl.includes("{{invoice_link}}") ? tpl : `${tpl}\n\nView / download: {{invoice_link}}`;
-    const msg = renderTemplate(withLink, {
-      name: m.full_name ?? "",
-      invoice_number: inv.number,
-      currency,
-      amount: Number(inv.total).toLocaleString("en-IN"),
-      gym: gym?.name ?? "Fitness Dream",
-      invoice_link: invoiceLink,
+    const [{ data: items }, { data: invPays }] = await Promise.all([
+      supabase.from("invoice_items").select("*").eq("invoice_id", inv.id),
+      supabase.from("payments").select("mode, amount, paid_at").eq("invoice_id", inv.id).is("deleted_at", null),
+    ]);
+    await shareInvoiceOnWhatsApp({
+      invoiceId: inv.id,
+      invoice: inv,
+      items: (items ?? []) as any,
+      member: { full_name: m.full_name ?? undefined, phone: m.phone ?? undefined },
+      gym: gym as any,
+      paymentSplit: buildPaymentSplit(invPays ?? [], inv),
+      trainerName: assignedTrainer?.full_name ?? null,
+      payments: invPays ?? [],
+      memberId: id,
+      memberName: m.full_name,
+      memberPhone: m.phone,
+      whatsappCountryCode: gym?.whatsapp_country_code,
+      gymName: gym?.name,
+      customTemplate: templates.invoice,
     });
-    openWhatsApp(m.phone ?? "", msg, gym?.whatsapp_country_code ?? "91");
-    supabase.from("messages_log").insert({
-      member_id: id, channel: "whatsapp", template_key: "invoice", body: msg,
-    }).then(() => qc.invalidateQueries({ queryKey: ["member-messages", id] }));
+    qc.invalidateQueries({ queryKey: ["member-messages", id] });
   };
 
   const addPtPackage = async () => {

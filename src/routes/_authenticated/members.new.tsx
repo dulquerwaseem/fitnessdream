@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useTrainers } from "@/hooks/use-trainers";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { MoneyInput } from "@/components/money-input";
 import { normalizePhone, openWhatsApp } from "@/lib/phone";
 import { addMonthsISO, fmtCurrency, fmtDate, todayISO } from "@/lib/format";
 import { downloadInvoicePdf } from "@/lib/pdf";
+import { createInvoiceLink } from "@/lib/invoice-share";
 import { useSplitPayment, SplitPaymentFields } from "@/components/split-payment";
 import { toast } from "sonner";
 import { MessageCircle, Download, RefreshCcw } from "lucide-react";
@@ -84,6 +85,10 @@ function NewMemberPage() {
   const [added, setAdded] = useState<AddedState | null>(null);
   const [waMessage, setWaMessage] = useState("");
   const [retrying, setRetrying] = useState(false);
+  // Tracks whether the staff member has started editing the welcome message,
+  // so a late-arriving invoice link (generated in the background after the
+  // dialog opens) never overwrites their edits.
+  const messageEditedRef = useRef(false);
 
   useEffect(() => {
     if (lead) {
@@ -105,16 +110,64 @@ function NewMemberPage() {
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
-  const welcomeMessage = (invoiceNumber: string | null, total: number, paid: number, balance: number) => {
-    const trainerName = form.trainer_id && form.trainer_id !== UNASSIGNED
-      ? trainers?.find(t => t.id === form.trainer_id)?.full_name
-      : null;
+  const trainerName = () => form.trainer_id && form.trainer_id !== UNASSIGNED
+    ? trainers?.find(t => t.id === form.trainer_id)?.full_name ?? null
+    : null;
+
+  const welcomeMessage = (invoiceNumber: string | null, total: number, paid: number, balance: number, link?: string | null) => {
     const planLabel = chosenPlan?.name ?? "membership";
     const endDate = expiry || addMonthsISO(form.start_date, 1 + form.bonus_months);
     return `Welcome to Fitness Dream, ${form.full_name.trim()}! Your ${planLabel} membership is active from ${fmtDate(form.start_date)} to ${fmtDate(endDate)}. `
       + `Invoice ${invoiceNumber ?? "pending"}: Total ${fmtCurrency(total)}, Paid ${fmtCurrency(paid)}, Balance ${fmtCurrency(balance)}. `
-      + (trainerName ? `Trainer: ${trainerName}. ` : "")
-      + "See you at the gym!";
+      + (trainerName() ? `Trainer: ${trainerName()}. ` : "")
+      + "See you at the gym!"
+      + (link ? `\n\nView/download your invoice: ${link}` : "");
+  };
+
+  // Shared PDF-input shape used both for the Download PDF button and for
+  // generating the WhatsApp share link — always built from the current
+  // invoice/payment state, never cached, so a later top-up would regenerate
+  // a fresh PDF showing the updated paid status.
+  const pdfArgsFor = (invoiceNumber: string, total: number, paid: number) => ({
+    invoice: {
+      number: invoiceNumber,
+      issued_at: new Date().toISOString(),
+      subtotal: total,
+      total,
+      amount_paid: paid,
+      notes: null,
+      period_start: form.start_date,
+      period_end: expiry || addMonthsISO(form.start_date, 1 + form.bonus_months),
+    },
+    items: [{
+      description: `Membership — ${chosenPlan?.name ?? "custom"}`,
+      qty: 1, unit_price: total, amount: total,
+    }],
+    member: { full_name: form.full_name.trim(), phone: form.phone.trim() },
+    gym: gym as any,
+    paymentSplit: {
+      ...(split.cash > 0 ? { cash: split.cash } : {}),
+      ...(split.upi > 0 ? { upi: split.upi } : {}),
+      ...(split.card > 0 ? { card: split.card } : {}),
+    },
+    trainerName: trainerName(),
+    payments: [
+      ...(split.cash > 0 ? [{ paid_at: new Date().toISOString(), mode: "cash", amount: split.cash }] : []),
+      ...(split.upi > 0 ? [{ paid_at: new Date().toISOString(), mode: "upi", amount: split.upi }] : []),
+      ...(split.card > 0 ? [{ paid_at: new Date().toISOString(), mode: "card", amount: split.card }] : []),
+    ],
+  });
+
+  // Best-effort: generates the invoice PDF, uploads it, and appends the
+  // signed link to the welcome message — unless the staff member has
+  // already started editing it. Runs in the background after the dialog
+  // opens; a failure here is silent (no toast) since Download PDF / Send on
+  // WhatsApp still work without a link, and the user hasn't asked for one yet.
+  const attachInvoiceLink = async (invoiceId: string, invoiceNumber: string, total: number, paid: number, balance: number) => {
+    const { link } = await createInvoiceLink({ invoiceId, ...pdfArgsFor(invoiceNumber, total, paid) });
+    if (link && !messageEditedRef.current) {
+      setWaMessage(welcomeMessage(invoiceNumber, total, paid, balance, link));
+    }
   };
 
   // Attempts to create (or re-create, on retry) the membership invoice +
@@ -163,6 +216,7 @@ function NewMemberPage() {
       setAdded(a => a ? { ...a, invoiceId: result.invoiceId, invoiceNumber: result.invoiceNumber, invoiceFailed: false } : a);
       setWaMessage(welcomeMessage(result.invoiceNumber, added.total, added.paid, added.balance));
       toast.success("Invoice created");
+      attachInvoiceLink(result.invoiceId!, result.invoiceNumber!, added.total, added.paid, added.balance);
     } else {
       toast.error("Invoice failed again", { description: result.error?.message });
     }
@@ -264,6 +318,9 @@ function NewMemberPage() {
       paymentRowIds,
       invoiceFailed,
     });
+    if (invoiceId && invoiceNumber) {
+      attachInvoiceLink(invoiceId, invoiceNumber, Number(form.total_fee), amountPaid, balance);
+    }
   };
 
   const goToMember = () => {
@@ -278,37 +335,7 @@ function NewMemberPage() {
 
   const downloadPdf = () => {
     if (!added || !added.invoiceId || !added.invoiceNumber) return;
-    downloadInvoicePdf({
-      invoice: {
-        number: added.invoiceNumber,
-        issued_at: new Date().toISOString(),
-        subtotal: added.total,
-        total: added.total,
-        amount_paid: added.paid,
-        notes: null,
-        period_start: form.start_date,
-        period_end: expiry || addMonthsISO(form.start_date, 1 + form.bonus_months),
-      },
-      items: [{
-        description: `Membership — ${chosenPlan?.name ?? "custom"}`,
-        qty: 1, unit_price: added.total, amount: added.total,
-      }],
-      member: { full_name: added.memberName, phone: added.phone },
-      gym: gym as any,
-      paymentSplit: {
-        ...(split.cash > 0 ? { cash: split.cash } : {}),
-        ...(split.upi > 0 ? { upi: split.upi } : {}),
-        ...(split.card > 0 ? { card: split.card } : {}),
-      },
-      trainerName: form.trainer_id && form.trainer_id !== UNASSIGNED
-        ? trainers?.find(t => t.id === form.trainer_id)?.full_name ?? null
-        : null,
-      payments: [
-        ...(split.cash > 0 ? [{ paid_at: new Date().toISOString(), mode: "cash", amount: split.cash }] : []),
-        ...(split.upi > 0 ? [{ paid_at: new Date().toISOString(), mode: "upi", amount: split.upi }] : []),
-        ...(split.card > 0 ? [{ paid_at: new Date().toISOString(), mode: "card", amount: split.card }] : []),
-      ],
-    });
+    downloadInvoicePdf(pdfArgsFor(added.invoiceNumber, added.total, added.paid));
   };
 
   return (
@@ -418,7 +445,7 @@ function NewMemberPage() {
                 <Label>Welcome message (editable)</Label>
                 <Textarea
                   value={waMessage}
-                  onChange={(e) => setWaMessage(e.target.value)}
+                  onChange={(e) => { messageEditedRef.current = true; setWaMessage(e.target.value); }}
                   rows={5}
                   className="w-full resize-y max-h-60"
                 />
