@@ -57,6 +57,7 @@ const statusStyles: Record<string, string> = {
 };
 
 const UNASSIGNED = "__unassigned__";
+const ADVANCE = "__advance__";
 
 function MemberDetail() {
   const { id } = Route.useParams();
@@ -288,6 +289,15 @@ function MemberDetail() {
     qc.invalidateQueries({ queryKey: ["member", id] });
   };
 
+  // Unpaid/partial invoices only — a payment never applies to an already-paid
+  // one. Oldest first so the generic "Add payment" dialog can default to it.
+  const unpaidInvoices = useMemo(
+    () => (invoices ?? [])
+      .filter(i => i.status !== "paid")
+      .sort((a, b) => new Date(a.issued_at).getTime() - new Date(b.issued_at).getTime()),
+    [invoices],
+  );
+
   const openPayForInvoice = (inv: any) => {
     setPayInvoiceId(inv.id);
     setPayAmount(Math.max(0, Number(inv.total) - Number(inv.amount_paid)));
@@ -296,7 +306,7 @@ function MemberDetail() {
     setPayOpen(true);
   };
   const openPayGeneric = () => {
-    setPayInvoiceId(null);
+    setPayInvoiceId(unpaidInvoices[0]?.id ?? null);
     setPayAmount(balanceDue);
     paySplit.reset();
     setPayDate(todayISO());
@@ -306,8 +316,24 @@ function MemberDetail() {
     const amount = Number(payAmount);
     if (!amount || amount <= 0) return toast.error("Enter an amount");
     if (splitMismatch(paySplit.entered, amount)) return toast.error("Cash + UPI + Card must add up to the amount paid");
-    const paidAt = new Date(payDate + "T" + new Date().toISOString().slice(11, 19)).toISOString();
-    const rows = paySplit.rows({ member_id: id, invoice_id: payInvoiceId, paid_at: paidAt });
+    // On the picked date being today, omit paid_at entirely so the DB's own
+    // now() default fires — a string built from today's date plus the
+    // current UTC clock-time, then parsed as *local*, used to silently shift
+    // the stored instant by the local UTC offset (IST: 5:30). For a genuinely
+    // backdated date, build the timestamp from local date/time components
+    // directly so there's no string/timezone ambiguity.
+    const now = new Date();
+    let paidAt: string | undefined;
+    if (payDate !== todayISO()) {
+      const [y, mo, d] = payDate.split("-").map(Number);
+      paidAt = new Date(y, mo - 1, d, now.getHours(), now.getMinutes(), now.getSeconds()).toISOString();
+    }
+    // Spread conditionally — passing `paid_at: undefined` directly leaves the
+    // key present (with an undefined value) on the row object, and the
+    // Supabase client serializes that as an explicit null rather than
+    // omitting the column, which trips the NOT NULL constraint. Omitting the
+    // key entirely lets the DB's own now() default apply.
+    const rows = paySplit.rows({ member_id: id, invoice_id: payInvoiceId, ...(paidAt ? { paid_at: paidAt } : {}) });
     if (!rows.length) return toast.error("Enter at least one amount");
     const { error } = await supabase.from("payments").insert(rows);
     if (error) return toast.error(error.message);
@@ -1007,6 +1033,23 @@ function MemberDetail() {
         <DialogContent>
           <DialogHeader><DialogTitle>Record payment</DialogTitle></DialogHeader>
           <div className="grid gap-3">
+            <div className="space-y-2">
+              <Label>Applies to</Label>
+              <Select
+                value={payInvoiceId ?? ADVANCE}
+                onValueChange={(v) => setPayInvoiceId(v === ADVANCE ? null : v)}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ADVANCE}>Advance / other (no invoice)</SelectItem>
+                  {unpaidInvoices.map((i) => (
+                    <SelectItem key={i.id} value={i.id}>
+                      #{i.number} · Due {fmtCurrency(Number(i.total) - Number(i.amount_paid))}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="space-y-2"><Label>Amount</Label><MoneyInput value={payAmount} onChange={setPayAmount} /></div>
             <div className="space-y-2">
               <Label>Split by payment method</Label>
