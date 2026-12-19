@@ -33,7 +33,7 @@ function InvoiceDetail() {
 
   const { data: inv, isLoading } = useQuery({
     queryKey: ["invoice", id],
-    queryFn: async () => (await supabase.from("invoices").select("*, members(full_name, phone, email), invoice_items(*)").eq("id", id).maybeSingle()).data,
+    queryFn: async () => (await supabase.from("invoices").select("*, members(full_name, phone, email, trainer:staff!members_trainer_id_fkey(full_name)), invoice_items(*)").eq("id", id).maybeSingle()).data,
   });
   const { data: pays } = useQuery({
     queryKey: ["invoice-payments", id],
@@ -49,7 +49,8 @@ function InvoiceDetail() {
 
   const balance = Number(inv.total) - Number(inv.amount_paid);
   const gst = gstSplit(inv.total, gym?.gst_rate != null ? Number(gym.gst_rate) : 18);
-  const member = inv.members as { full_name?: string; phone?: string; email?: string } | null;
+  const member = inv.members as { full_name?: string; phone?: string; email?: string; trainer?: { full_name?: string } | null } | null;
+  const trainerName = member?.trainer?.full_name ?? null;
 
   const recordPayment = async () => {
     if (payAmt <= 0) return toast.error("Enter amount");
@@ -84,11 +85,11 @@ function InvoiceDetail() {
         description={`Issued ${fmtDate(inv.issued_at)}`}
         actions={
           <>
-            <Button variant="outline" onClick={() => printInvoicePdf({ invoice: inv, items, member, gym, paymentSplit: buildPaymentSplit(pays ?? [], inv) })}>
+            <Button variant="outline" onClick={() => printInvoicePdf({ invoice: inv, items, member, gym, paymentSplit: buildPaymentSplit(pays ?? [], inv), trainerName, payments: pays ?? [] })}>
               <Printer className="h-4 w-4 mr-1" /> Print
             </Button>
             <Button variant="outline" onClick={async () => {
-              const args = { invoice: inv, items, member, gym, paymentSplit: buildPaymentSplit(pays ?? [], inv) };
+              const args = { invoice: inv, items, member, gym, paymentSplit: buildPaymentSplit(pays ?? [], inv), trainerName, payments: pays ?? [] };
               const shared = await shareInvoicePdfFile(args);
               if (!shared) {
                 downloadInvoicePdf(args);

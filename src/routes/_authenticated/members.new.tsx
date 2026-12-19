@@ -300,6 +300,14 @@ function NewMemberPage() {
         ...(split.upi > 0 ? { upi: split.upi } : {}),
         ...(split.card > 0 ? { card: split.card } : {}),
       },
+      trainerName: form.trainer_id && form.trainer_id !== UNASSIGNED
+        ? trainers?.find(t => t.id === form.trainer_id)?.full_name ?? null
+        : null,
+      payments: [
+        ...(split.cash > 0 ? [{ paid_at: new Date().toISOString(), mode: "cash", amount: split.cash }] : []),
+        ...(split.upi > 0 ? [{ paid_at: new Date().toISOString(), mode: "upi", amount: split.upi }] : []),
+        ...(split.card > 0 ? [{ paid_at: new Date().toISOString(), mode: "card", amount: split.card }] : []),
+      ],
     });
   };
 

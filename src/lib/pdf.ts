@@ -27,6 +27,9 @@ export type InvoicePdfInput = {
   periodEnd?: string | null;
   /** Mode -> total amount, e.g. {cash: 3000, upi: 2000}. Rendered as "Cash ₹3,000, UPI ₹2,000". */
   paymentSplit?: Record<string, number>;
+  trainerName?: string | null;
+  /** Individual payment rows — shown as a dated list so a later top-up payment is visible too, not just the aggregate split. */
+  payments?: Array<{ date: string; mode: string; amount: number }>;
 };
 
 type InvoiceArgs = {
@@ -42,6 +45,8 @@ type InvoiceArgs = {
     gst_number?: string | null; gst_rate?: number | string | null;
   } | null | undefined;
   paymentSplit?: Record<string, number>;
+  trainerName?: string | null;
+  payments?: Array<{ paid_at: string; mode: string; amount: number | string | null }>;
 };
 
 /**
@@ -98,6 +103,11 @@ export function toPdfInput(args: InvoiceArgs): InvoicePdfInput {
     periodStart: args.invoice.period_start ?? null,
     periodEnd: args.invoice.period_end ?? null,
     paymentSplit: args.paymentSplit,
+    trainerName: args.trainerName ?? null,
+    payments: (args.payments ?? [])
+      .map(p => ({ date: p.paid_at, mode: p.mode, amount: Number(p.amount ?? 0) }))
+      .filter(p => p.amount > 0)
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()),
   };
 }
 
@@ -268,6 +278,13 @@ export function generateInvoicePdf(inv: InvoicePdfInput): jsPDF {
     doc.text(inv.memberPhone, M, leftY);
     leftY += 12;
   }
+  if (inv.trainerName) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    doc.setTextColor(...MUTED);
+    doc.text(`Trainer: ${inv.trainerName}`, M, leftY);
+    leftY += 12;
+  }
   if (inv.periodStart || inv.periodEnd) {
     leftY += 6;
     doc.setFont("helvetica", "bold");
@@ -398,7 +415,7 @@ export function generateInvoicePdf(inv: InvoicePdfInput): jsPDF {
   doc.text(isPaid ? "Paid in full" : "Balance due", labelX, ty);
   doc.setFontSize(15);
   doc.setTextColor(...balColor);
-  doc.text(isPaid ? cur(0) : cur(balance), valX, ty, { align: "right" });
+  doc.text(isPaid ? cur(inv.total) : cur(balance), valX, ty, { align: "right" });
 
   // Left column beside totals: notes + payment method
   let sideY = cardY + 8;
@@ -415,9 +432,9 @@ export function generateInvoicePdf(inv: InvoicePdfInput): jsPDF {
     doc.text(noteLines, M, sideY + 12);
     sideY += 14 + noteLines.length * 11;
   }
+  const labelMap: Record<string, string> = { cash: "Cash", upi: "UPI", card: "Card", bank_transfer: "Bank Transfer", other: "Other", unknown: "Other" };
   const splitEntries = Object.entries(inv.paymentSplit ?? {}).filter(([, amt]) => (amt ?? 0) > 0);
   if (splitEntries.length) {
-    const labelMap: Record<string, string> = { cash: "Cash", upi: "UPI", card: "Card", bank_transfer: "Bank Transfer", other: "Other", unknown: "Other" };
     const parts = splitEntries.map(([mode, amt]) => `${labelMap[mode] ?? mode} ${cur(amt)}`);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
@@ -428,6 +445,23 @@ export function generateInvoicePdf(inv: InvoicePdfInput): jsPDF {
     doc.setTextColor(...INK);
     const lines = doc.splitTextToSize(parts.join(", "), sideMaxW);
     doc.text(lines, M, sideY + 12);
+    sideY += 14 + lines.length * 11;
+  }
+  const payRows = inv.payments ?? [];
+  if (payRows.length) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...MUTED);
+    doc.text("PAYMENTS RECEIVED", M, sideY);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(...INK);
+    let py = sideY + 12;
+    for (const p of payRows) {
+      const line = `${fmtDate(p.date)} — ${labelMap[p.mode] ?? p.mode} ${cur(p.amount)}`;
+      doc.text(line, M, py);
+      py += 11;
+    }
   }
 
   // ---------- Terms & Conditions (flows right after totals) ----------

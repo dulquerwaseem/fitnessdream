@@ -141,9 +141,9 @@ function BillingPage() {
                     e.preventDefault();
                     e.stopPropagation();
                     const [{ data: full }, { data: items }, { data: pays }] = await Promise.all([
-                      supabase.from("invoices").select("*, members(full_name, phone)").eq("id", inv.id).single(),
+                      supabase.from("invoices").select("*, members(full_name, phone, trainer:staff!members_trainer_id_fkey(full_name))").eq("id", inv.id).single(),
                       supabase.from("invoice_items").select("*").eq("invoice_id", inv.id),
-                      supabase.from("payments").select("mode, amount").eq("invoice_id", inv.id).is("deleted_at", null),
+                      supabase.from("payments").select("mode, amount, paid_at").eq("invoice_id", inv.id).is("deleted_at", null),
                     ]);
                     const { data: gym } = await supabase.from("gym_settings").select("*").maybeSingle();
                     if (!full) return;
@@ -153,6 +153,8 @@ function BillingPage() {
                       member: (full as any).members ?? null,
                       gym: gym as any,
                       paymentSplit: buildPaymentSplit(pays ?? [], full),
+                      trainerName: (full as any).members?.trainer?.full_name ?? null,
+                      payments: pays ?? [],
                     };
                     const shared = await shareInvoicePdfFile(args);
                     if (!shared) {
@@ -172,9 +174,9 @@ function BillingPage() {
                     e.preventDefault();
                     e.stopPropagation();
                     const [{ data: full }, { data: items }, { data: pays }] = await Promise.all([
-                      supabase.from("invoices").select("*, members(full_name, phone)").eq("id", inv.id).single(),
+                      supabase.from("invoices").select("*, members(full_name, phone, trainer:staff!members_trainer_id_fkey(full_name))").eq("id", inv.id).single(),
                       supabase.from("invoice_items").select("*").eq("invoice_id", inv.id),
-                      supabase.from("payments").select("mode, amount").eq("invoice_id", inv.id).is("deleted_at", null),
+                      supabase.from("payments").select("mode, amount, paid_at").eq("invoice_id", inv.id).is("deleted_at", null),
                     ]);
                     const { data: gym } = await supabase.from("gym_settings").select("*").maybeSingle();
                     if (!full) return;
@@ -184,6 +186,8 @@ function BillingPage() {
                       member: (full as any).members ?? null,
                       gym: gym as any,
                       paymentSplit: buildPaymentSplit(pays ?? [], full),
+                      trainerName: (full as any).members?.trainer?.full_name ?? null,
+                      payments: pays ?? [],
                     });
                   }}
                 >

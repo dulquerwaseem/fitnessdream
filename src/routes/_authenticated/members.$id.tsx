@@ -355,7 +355,7 @@ function MemberDetail() {
     const [{ data: inv }, { data: items }, { data: invPays }] = await Promise.all([
       supabase.from("invoices").select("*").eq("id", invId).single(),
       supabase.from("invoice_items").select("*").eq("invoice_id", invId),
-      supabase.from("payments").select("mode, amount").eq("invoice_id", invId).is("deleted_at", null),
+      supabase.from("payments").select("mode, amount, paid_at").eq("invoice_id", invId).is("deleted_at", null),
     ]);
     if (!inv) return;
     downloadInvoicePdf({
@@ -364,6 +364,8 @@ function MemberDetail() {
       member: { full_name: m.full_name ?? undefined, phone: m.phone ?? undefined },
       gym: gym as any,
       paymentSplit: buildPaymentSplit(invPays ?? [], inv),
+      trainerName: assignedTrainer?.full_name ?? null,
+      payments: invPays ?? [],
     });
   };
 
@@ -371,7 +373,7 @@ function MemberDetail() {
     const [{ data: inv }, { data: items }, { data: invPays }] = await Promise.all([
       supabase.from("invoices").select("*").eq("id", invId).single(),
       supabase.from("invoice_items").select("*").eq("invoice_id", invId),
-      supabase.from("payments").select("mode, amount").eq("invoice_id", invId).is("deleted_at", null),
+      supabase.from("payments").select("mode, amount, paid_at").eq("invoice_id", invId).is("deleted_at", null),
     ]);
     if (!inv) return;
     printInvoicePdf({
@@ -380,6 +382,8 @@ function MemberDetail() {
       member: { full_name: m.full_name ?? undefined, phone: m.phone ?? undefined },
       gym: gym as any,
       paymentSplit: buildPaymentSplit(invPays ?? [], inv),
+      trainerName: assignedTrainer?.full_name ?? null,
+      payments: invPays ?? [],
     });
   };
 
@@ -389,7 +393,7 @@ function MemberDetail() {
     try {
       const [{ data: items }, { data: invPays }] = await Promise.all([
         supabase.from("invoice_items").select("*").eq("invoice_id", inv.id),
-        supabase.from("payments").select("mode, amount").eq("invoice_id", inv.id).is("deleted_at", null),
+        supabase.from("payments").select("mode, amount, paid_at").eq("invoice_id", inv.id).is("deleted_at", null),
       ]);
       const shareArgs = {
         invoice: inv,
@@ -397,6 +401,8 @@ function MemberDetail() {
         member: { full_name: m.full_name ?? undefined, phone: m.phone ?? undefined },
         gym: gym as any,
         paymentSplit: buildPaymentSplit(invPays ?? [], inv),
+        trainerName: assignedTrainer?.full_name ?? null,
+        payments: invPays ?? [],
       };
       const { shareInvoicePdfFile } = await import("@/lib/pdf");
       const shared = await shareInvoicePdfFile(shareArgs);
