@@ -8,6 +8,27 @@
       "when": 1791713510601,
       "tag": "0000_invoice_period_and_split_payment",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797775453171,
+      "tag": "0001_restore_biometric_and_freeze_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797775474134,
+      "tag": "0002_optimize_biometric_rls_user_lookup",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797775500058,
+      "tag": "0003_fix_auto_unfreeze_selected_fields",
+      "breakpoints": true
     }
   ]
 }

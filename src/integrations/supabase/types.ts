@@ -54,6 +54,105 @@ export type Database = {
         }
         Relationships: []
       }
+      biometric_attendance: {
+        Row: {
+          created_at: string
+          device_ip: string
+          device_user_id: string
+          id: string
+          io_state: number | null
+          member_id: string | null
+          punch_time: string
+          verify_type: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          device_ip: string
+          device_user_id: string
+          id?: string
+          io_state?: number | null
+          member_id?: string | null
+          punch_time: string
+          verify_type?: number | null
+        }
+        Update: {
+          created_at?: string
+          device_ip?: string
+          device_user_id?: string
+          id?: string
+          io_state?: number | null
+          member_id?: string | null
+          punch_time?: string
+          verify_type?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "biometric_attendance_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "biometric_attendance_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "members_with_status"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      biometric_device_enrollment: {
+        Row: {
+          device_ip: string
+          enrolled: boolean
+          id: string
+          member_id: string | null
+          staff_id: string | null
+          synced_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          device_ip: string
+          enrolled?: boolean
+          id?: string
+          member_id?: string | null
+          staff_id?: string | null
+          synced_at?: string | null
+        }
+        Update: {
+          device_ip?: string
+          enrolled?: boolean
+          id?: string
+          member_id?: string | null
+          staff_id?: string | null
+          synced_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "biometric_device_enrollment_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "biometric_device_enrollment_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "members_with_status"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "biometric_device_enrollment_staff_id_fkey"
+            columns: ["staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       gym_settings: {
         Row: {
           address: string | null
@@ -490,6 +589,8 @@ export type Database = {
           address: string | null
           amount_paid: number
           balance_due: number
+          biometric_active: boolean | null
+          biometric_uid: number | null
           bonus_months: number
           created_at: string
           deleted_at: string | null
@@ -500,6 +601,7 @@ export type Database = {
           emergency_contact: string | null
           expiry_date: string
           frozen_at: string | null
+          frozen_until: string | null
           full_name: string
           id: string
           legacy_id: string | null
@@ -519,6 +621,8 @@ export type Database = {
           address?: string | null
           amount_paid?: number
           balance_due?: number
+          biometric_active?: boolean | null
+          biometric_uid?: number | null
           bonus_months?: number
           created_at?: string
           deleted_at?: string | null
@@ -529,6 +633,7 @@ export type Database = {
           emergency_contact?: string | null
           expiry_date?: string
           frozen_at?: string | null
+          frozen_until?: string | null
           full_name: string
           id?: string
           legacy_id?: string | null
@@ -547,6 +652,8 @@ export type Database = {
           address?: string | null
           amount_paid?: number
           balance_due?: number
+          biometric_active?: boolean | null
+          biometric_uid?: number | null
           bonus_months?: number
           created_at?: string
           deleted_at?: string | null
@@ -557,6 +664,7 @@ export type Database = {
           emergency_contact?: string | null
           expiry_date?: string
           frozen_at?: string | null
+          frozen_until?: string | null
           full_name?: string
           id?: string
           legacy_id?: string | null
@@ -971,6 +1079,8 @@ export type Database = {
       staff: {
         Row: {
           active: boolean
+          biometric_active: boolean
+          biometric_uid: number | null
           created_at: string
           deleted_at: string | null
           deleted_by: string | null
@@ -989,6 +1099,8 @@ export type Database = {
         ComputedFields: never
         Insert: {
           active?: boolean
+          biometric_active?: boolean
+          biometric_uid?: number | null
           created_at?: string
           deleted_at?: string | null
           deleted_by?: string | null
@@ -1006,6 +1118,8 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          biometric_active?: boolean
+          biometric_uid?: number | null
           created_at?: string
           deleted_at?: string | null
           deleted_by?: string | null
@@ -1022,6 +1136,39 @@ export type Database = {
           user_id?: string | null
         }
         Relationships: []
+      }
+      staff_attendance: {
+        Row: {
+          check_in: string
+          check_out: string | null
+          created_at: string
+          id: string
+          staff_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          check_in: string
+          check_out?: string | null
+          created_at?: string
+          id?: string
+          staff_id: string
+        }
+        Update: {
+          check_in?: string
+          check_out?: string | null
+          created_at?: string
+          id?: string
+          staff_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "staff_attendance_staff_id_fkey"
+            columns: ["staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       user_roles: {
         Row: {
@@ -1060,6 +1207,7 @@ export type Database = {
           emergency_contact: string | null
           expiry_date: string | null
           frozen_at: string | null
+          frozen_until: string | null
           full_name: string | null
           id: string | null
           legacy_id: string | null
@@ -1088,6 +1236,7 @@ export type Database = {
           emergency_contact?: string | null
           expiry_date?: string | null
           frozen_at?: string | null
+          frozen_until?: string | null
           full_name?: string | null
           id?: string | null
           legacy_id?: string | null
@@ -1115,6 +1264,7 @@ export type Database = {
           emergency_contact?: string | null
           expiry_date?: string | null
           frozen_at?: string | null
+          frozen_until?: string | null
           full_name?: string | null
           id?: string | null
           legacy_id?: string | null
@@ -1149,9 +1299,54 @@ export type Database = {
       }
     }
     Functions: {
+      auto_unfreeze_expired_members: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       purge_expired_soft_deletes: {
         Args: Record<PropertyKey, never>
         Returns: Json
+      }
+      today_ist: { Args: Record<PropertyKey, never>; Returns: string }
+      unfreeze_member: {
+        Args: { p_member_id: string }
+        Returns: {
+          address: string | null
+          amount_paid: number
+          balance_due: number
+          biometric_active: boolean | null
+          biometric_uid: number | null
+          bonus_months: number
+          created_at: string
+          deleted_at: string | null
+          deleted_by: string | null
+          deleted_reason: string | null
+          dob: string | null
+          email: string | null
+          emergency_contact: string | null
+          expiry_date: string
+          frozen_at: string | null
+          frozen_until: string | null
+          full_name: string
+          id: string
+          legacy_id: string | null
+          notes: string | null
+          phone: string
+          phone_normalized: string
+          photo_url: string | null
+          plan_id: string | null
+          plan_type: string | null
+          start_date: string
+          total_fee: number
+          trainer_id: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "members"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
     }
     Enums: {

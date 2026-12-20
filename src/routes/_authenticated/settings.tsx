@@ -78,7 +78,7 @@ async function fetchAllBackupRows(
       .range(offset, offset + BACKUP_PAGE_SIZE - 1);
     if (error) throw new Error(`Could not export ${table}: ${error.message}`);
 
-    const page = (data ?? []) as Record<string, unknown>[];
+    const page = (data ?? []) as unknown as Record<string, unknown>[];
     rows.push(...page);
     if (page.length === 0) return rows;
     offset += page.length;
