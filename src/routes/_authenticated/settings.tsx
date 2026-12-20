@@ -48,6 +48,43 @@ type BackupMember = {
   created_at?: string | null;
 };
 
+type BackupTable =
+  | "gym_settings"
+  | "plans"
+  | "members"
+  | "staff"
+  | "invoices"
+  | "payments"
+  | "leads"
+  | "lead_activities"
+  | "lead_stages"
+  | "lead_templates"
+  | "messages_log";
+
+const BACKUP_PAGE_SIZE = 1000;
+
+async function fetchAllBackupRows(
+  table: BackupTable,
+  options: { select?: string; liveOnly?: boolean } = {},
+) {
+  const rows: Record<string, unknown>[] = [];
+  let offset = 0;
+
+  while (true) {
+    let query = supabase.from(table).select(options.select ?? "*");
+    if (options.liveOnly) query = query.is("deleted_at", null);
+    const { data, error } = await query
+      .order("id", { ascending: true })
+      .range(offset, offset + BACKUP_PAGE_SIZE - 1);
+    if (error) throw new Error(`Could not export ${table}: ${error.message}`);
+
+    const page = (data ?? []) as Record<string, unknown>[];
+    rows.push(...page);
+    if (page.length === 0) return rows;
+    offset += page.length;
+  }
+}
+
 function SettingsPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -148,23 +185,33 @@ function SettingsPage() {
 
   // Backup export
   const exportJson = async () => {
-    const [mem, staff, pay, inv, plansAll, gymAll] = await Promise.all([
-      supabase.from("members").select("*").is("deleted_at", null),
-      supabase.from("staff").select("*").is("deleted_at", null),
-      supabase.from("payments").select("*").is("deleted_at", null),
-      supabase.from("invoices").select("*, invoice_items(*)").is("deleted_at", null),
-      supabase.from("plans").select("*"),
-      supabase.from("gym_settings").select("*"),
+    const [gymAll, plansAll, mem, staff, inv, pay, leadsAll, leadActivities, leadStagesAll, leadTemplatesAll, messages] = await Promise.all([
+      fetchAllBackupRows("gym_settings"),
+      fetchAllBackupRows("plans"),
+      fetchAllBackupRows("members"),
+      fetchAllBackupRows("staff", { liveOnly: true }),
+      fetchAllBackupRows("invoices", { select: "*, invoice_items(*)" }),
+      fetchAllBackupRows("payments"),
+      fetchAllBackupRows("leads"),
+      fetchAllBackupRows("lead_activities"),
+      fetchAllBackupRows("lead_stages"),
+      fetchAllBackupRows("lead_templates"),
+      fetchAllBackupRows("messages_log"),
     ]);
     const backup = {
       version: 1,
       exported_at: new Date().toISOString(),
-      gym: gymAll.data,
-      plans: plansAll.data,
-      members: mem.data,
-      staff: staff.data,
-      invoices: inv.data,
-      payments: pay.data,
+      gym: gymAll,
+      plans: plansAll,
+      members: mem,
+      staff,
+      invoices: inv,
+      payments: pay,
+      leads: leadsAll,
+      lead_activities: leadActivities,
+      lead_stages: leadStagesAll,
+      lead_templates: leadTemplatesAll,
+      messages_log: messages,
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
@@ -453,7 +500,16 @@ function SettingsPage() {
                 <CardDescription>Download all data as JSON. Store it safely.</CardDescription>
               </CardHeader>
               <CardContent>
-                <Button onClick={exportJson} className="gradient-primary text-primary-foreground"><Download className="h-4 w-4 mr-1" /> Download backup</Button>
+                <Button
+                  onClick={() => {
+                    void exportJson().catch((e: unknown) => {
+                      toast.error(e instanceof Error ? e.message : "Backup failed");
+                    });
+                  }}
+                  className="gradient-primary text-primary-foreground"
+                >
+                  <Download className="h-4 w-4 mr-1" /> Download backup
+                </Button>
               </CardContent>
             </Card>
             <Card>
