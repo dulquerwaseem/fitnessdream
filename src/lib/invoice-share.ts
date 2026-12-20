@@ -10,8 +10,12 @@ import { toast } from "sonner";
 const LONG_SIGNED_URL_SECONDS = 60 * 60 * 24 * 90; // 90 days
 const SHORT_LINK_BASE = "https://management.fitnessdream.in";
 
-const DEFAULT_INVOICE_TEMPLATE =
-  "Hi {{name}}, your invoice #{{invoice_number}} for {{currency}}{{total}} at {{gym}} is ready. " +
+// Fixed wording, shared by every "Share Invoice" entry point (Member added
+// dialog, member Billing tab, Billing list row, invoice detail page) — not
+// admin-customizable. gym_settings.templates.invoice is intentionally no
+// longer consulted here, so every location always reads identically.
+const INVOICE_MESSAGE_TEMPLATE =
+  "Hi {{name}}, your invoice #{{invoice_number}} for {{currency}}{{total}} at Fitness Dream is ready. " +
   "{{status}}. View invoice: {{invoice_link}}. Thank you!";
 
 export type InvoiceShareData = InvoiceArgs & {
@@ -56,60 +60,44 @@ export async function createInvoiceLink(data: InvoiceShareData): Promise<{ link:
   }
 }
 
-/** Renders the invoice WhatsApp message — same shape whether or not a link was created. */
+/**
+ * Renders the invoice WhatsApp message — the one, fixed wording used
+ * everywhere. `memberName` is used verbatim (no reformatting), so it prints
+ * exactly as stored on the member record.
+ */
 export function buildInvoiceMessage(
-  data: Pick<InvoiceShareData, "invoice" | "trainerName">,
+  invoice: { number: string; total: number | string; amount_paid: number | string },
   memberName: string | null | undefined,
-  gymName: string | null | undefined,
   link: string | null,
-  customTemplate?: string | null,
 ): string {
-  const total = Number(data.invoice.total);
-  const paid = Number(data.invoice.amount_paid);
+  const total = Number(invoice.total);
+  const paid = Number(invoice.amount_paid);
   const balance = Math.max(0, total - paid);
   const isPaid = balance <= 0.001;
   const status = isPaid ? "Paid in full" : `Balance due ${fmtCurrency(balance)}`;
-  const trainerLine = data.trainerName ? `Trainer: ${data.trainerName}.` : "";
-  const linkLine = link ? `View/download your invoice: ${link}` : "";
 
-  const tpl = customTemplate && customTemplate.trim() ? customTemplate : DEFAULT_INVOICE_TEMPLATE;
-  // Back-compat: an admin-customized template written for the old
-  // {{invoice_link}} token (no {{invoice_link_line}}) still gets the link.
-  const withLinkLine = tpl.includes("{{invoice_link_line}}") || tpl.includes("{{invoice_link}}")
-    ? tpl
-    : `${tpl}\n\n{{invoice_link_line}}`;
-
-  return renderTemplate(withLinkLine, {
+  return renderTemplate(INVOICE_MESSAGE_TEMPLATE, {
     name: memberName ?? "",
-    invoice_number: data.invoice.number,
+    invoice_number: invoice.number,
     currency: "₹",
-    amount: total.toLocaleString("en-IN"),
     total: total.toLocaleString("en-IN"),
-    paid: paid.toLocaleString("en-IN"),
-    balance: balance.toLocaleString("en-IN"),
     status,
-    trainer_line: trainerLine,
-    gym: gymName ?? "Fitness Dream",
     invoice_link: link ?? "",
-    invoice_link_line: linkLine,
   }).trim();
 }
 
 /**
  * Full "Share Invoice" flow: generate + upload the PDF, build the WhatsApp
- * message (invoice number/total/paid/balance/trainer + link), and open
- * WhatsApp. If the upload/link step fails, falls back to the same message
- * without a link and shows a toast explaining the link couldn't be created
- * — the message is never silently skipped. Logs to messages_log when a
- * memberId is given.
+ * message (fixed wording — see buildInvoiceMessage), and open WhatsApp. If
+ * the upload/link step fails, falls back to the same message without a link
+ * and shows a toast explaining the link couldn't be created — the message is
+ * never silently skipped. Logs to messages_log when a memberId is given.
  */
 export async function shareInvoiceOnWhatsApp(params: InvoiceShareData & {
   memberId?: string | null;
   memberName?: string | null;
   memberPhone?: string | null;
   whatsappCountryCode?: string | null;
-  gymName?: string | null;
-  customTemplate?: string | null;
 }): Promise<void> {
   const t = toast.loading("Preparing invoice…");
   const { link, error } = await createInvoiceLink(params);
@@ -117,7 +105,7 @@ export async function shareInvoiceOnWhatsApp(params: InvoiceShareData & {
   if (error) {
     toast.message("Could not create invoice link — sent a text-only message instead.", { description: error });
   }
-  const msg = buildInvoiceMessage(params, params.memberName, params.gymName, link, params.customTemplate);
+  const msg = buildInvoiceMessage(params.invoice, params.memberName, link);
   openWhatsApp(params.memberPhone ?? "", msg, params.whatsappCountryCode ?? "91");
   if (params.memberId) {
     supabase.from("messages_log").insert({

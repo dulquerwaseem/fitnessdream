@@ -13,9 +13,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { PageHeader } from "@/components/page-header";
 import { MoneyInput } from "@/components/money-input";
 import { normalizePhone, openWhatsApp } from "@/lib/phone";
-import { addMonthsISO, fmtCurrency, fmtDate, todayISO } from "@/lib/format";
+import { addMonthsISO, fmtCurrency, todayISO } from "@/lib/format";
 import { downloadInvoicePdf } from "@/lib/pdf";
-import { createInvoiceLink } from "@/lib/invoice-share";
+import { createInvoiceLink, buildInvoiceMessage } from "@/lib/invoice-share";
 import { useSplitPayment, SplitPaymentFields } from "@/components/split-payment";
 import { toast } from "sonner";
 import { MessageCircle, Download, RefreshCcw } from "lucide-react";
@@ -114,15 +114,10 @@ function NewMemberPage() {
     ? trainers?.find(t => t.id === form.trainer_id)?.full_name ?? null
     : null;
 
-  const welcomeMessage = (invoiceNumber: string | null, total: number, paid: number, balance: number, link?: string | null) => {
-    const planLabel = chosenPlan?.name ?? "membership";
-    const endDate = expiry || addMonthsISO(form.start_date, 1 + form.bonus_months);
-    return `Welcome to Fitness Dream, ${form.full_name.trim()}! Your ${planLabel} membership is active from ${fmtDate(form.start_date)} to ${fmtDate(endDate)}. `
-      + `Invoice ${invoiceNumber ?? "pending"}: Total ${fmtCurrency(total)}, Paid ${fmtCurrency(paid)}, Balance ${fmtCurrency(balance)}. `
-      + (trainerName() ? `Trainer: ${trainerName()}. ` : "")
-      + "See you at the gym!"
-      + (link ? `\n\nView/download your invoice: ${link}` : "");
-  };
+  // Same fixed wording as every other "Share Invoice" location — see
+  // buildInvoiceMessage in invoice-share.ts.
+  const invoiceMessage = (invoiceNumber: string | null, total: number, paid: number, link?: string | null) =>
+    buildInvoiceMessage({ number: invoiceNumber ?? "pending", total, amount_paid: paid }, form.full_name.trim(), link ?? null);
 
   // Shared PDF-input shape used both for the Download PDF button and for
   // generating the WhatsApp share link — always built from the current
@@ -163,10 +158,10 @@ function NewMemberPage() {
   // already started editing it. Runs in the background after the dialog
   // opens; a failure here is silent (no toast) since Download PDF / Send on
   // WhatsApp still work without a link, and the user hasn't asked for one yet.
-  const attachInvoiceLink = async (invoiceId: string, invoiceNumber: string, total: number, paid: number, balance: number) => {
+  const attachInvoiceLink = async (invoiceId: string, invoiceNumber: string, total: number, paid: number) => {
     const { link } = await createInvoiceLink({ invoiceId, ...pdfArgsFor(invoiceNumber, total, paid) });
     if (link && !messageEditedRef.current) {
-      setWaMessage(welcomeMessage(invoiceNumber, total, paid, balance, link));
+      setWaMessage(invoiceMessage(invoiceNumber, total, paid, link));
     }
   };
 
@@ -214,9 +209,9 @@ function NewMemberPage() {
     setRetrying(false);
     if (result.invoiceId) {
       setAdded(a => a ? { ...a, invoiceId: result.invoiceId, invoiceNumber: result.invoiceNumber, invoiceFailed: false } : a);
-      setWaMessage(welcomeMessage(result.invoiceNumber, added.total, added.paid, added.balance));
+      setWaMessage(invoiceMessage(result.invoiceNumber, added.total, added.paid));
       toast.success("Invoice created");
-      attachInvoiceLink(result.invoiceId!, result.invoiceNumber!, added.total, added.paid, added.balance);
+      attachInvoiceLink(result.invoiceId!, result.invoiceNumber!, added.total, added.paid);
     } else {
       toast.error("Invoice failed again", { description: result.error?.message });
     }
@@ -305,7 +300,7 @@ function NewMemberPage() {
 
     setSaving(false);
     if (!invoiceFailed) toast.success(leadId ? "Lead converted to member" : "Member added");
-    setWaMessage(welcomeMessage(invoiceNumber, Number(form.total_fee), amountPaid, balance));
+    setWaMessage(invoiceMessage(invoiceNumber, Number(form.total_fee), amountPaid));
     setAdded({
       memberId: member.id,
       memberName: form.full_name.trim(),
@@ -319,7 +314,7 @@ function NewMemberPage() {
       invoiceFailed,
     });
     if (invoiceId && invoiceNumber) {
-      attachInvoiceLink(invoiceId, invoiceNumber, Number(form.total_fee), amountPaid, balance);
+      attachInvoiceLink(invoiceId, invoiceNumber, Number(form.total_fee), amountPaid);
     }
   };
 

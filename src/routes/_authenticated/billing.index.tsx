@@ -161,8 +161,6 @@ function BillingPage() {
                       memberName: member?.full_name,
                       memberPhone: member?.phone,
                       whatsappCountryCode: gym?.whatsapp_country_code,
-                      gymName: gym?.name,
-                      customTemplate: (gym?.templates as any)?.invoice,
                     });
                   }}
                 >

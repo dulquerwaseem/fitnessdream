@@ -434,8 +434,6 @@ function MemberDetail() {
       memberName: m.full_name,
       memberPhone: m.phone,
       whatsappCountryCode: gym?.whatsapp_country_code,
-      gymName: gym?.name,
-      customTemplate: templates.invoice,
     });
     qc.invalidateQueries({ queryKey: ["member-messages", id] });
   };

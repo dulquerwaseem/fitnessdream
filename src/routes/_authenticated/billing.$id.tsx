@@ -102,8 +102,6 @@ function InvoiceDetail() {
               memberName: member?.full_name,
               memberPhone: member?.phone,
               whatsappCountryCode: gym?.whatsapp_country_code,
-              gymName: gym?.name,
-              customTemplate: (gym?.templates as any)?.invoice,
             })}>
               <Send className="h-4 w-4 mr-1" /> Share Invoice
             </Button>
