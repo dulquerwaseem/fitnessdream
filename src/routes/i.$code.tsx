@@ -19,21 +19,30 @@ const resolveShareCode = createServerFn({ method: "GET" })
     // reads) out of the client bundle entirely — see client.server.ts.
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    const { data: row } = await supabaseAdmin
+    const { data: row, error: rowError } = await supabaseAdmin
       .from("invoice_share_links" as never)
       .select("storage_path, expires_at")
       .eq("code", code)
       .maybeSingle();
 
+    // Diagnostics only ever go to the server terminal (this runs server-side
+    // only) — never to the visitor, and never the service-role key itself.
+    console.error("[i/$code] row lookup:", { found: !!row, error: rowError });
+
     if (!row) return null;
     const { storage_path, expires_at } = row as unknown as { storage_path: string; expires_at: string };
-    if (new Date(expires_at).getTime() < Date.now()) return null;
+    if (new Date(expires_at).getTime() < Date.now()) {
+      console.error("[i/$code] code found but expired:", { expires_at });
+      return null;
+    }
 
-    const { data: signed, error } = await supabaseAdmin.storage
+    const { data: signed, error: signError } = await supabaseAdmin.storage
       .from("invoices")
       .createSignedUrl(storage_path, SIGNED_URL_TTL_SECONDS);
 
-    if (error || !signed) return null;
+    if (signError) console.error("[i/$code] createSignedUrl error:", signError);
+
+    if (signError || !signed) return null;
     return signed.signedUrl;
   });
 

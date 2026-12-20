@@ -654,7 +654,6 @@ const TEMPLATE_META: { key: string; label: string; hint: string }[] = [
   { key: "welcome", label: "Welcome", hint: "Sent after a new member joins. Variables: {{name}}, {{plan}}, {{expiry}}, {{gym}}" },
   { key: "renewal", label: "Renewal reminder (dynamic)", hint: "Used for any upcoming expiry. {{days_left}} is calculated live from today's date every time you open the message — never stored. Variables: {{name}}, {{plan_type}}, {{expiry_date}}, {{days_left}}, {{gym}}" },
   { key: "renewal_expired", label: "Membership expired (dynamic)", hint: "Auto-picked when you choose the renewal template for a member whose expiry has already passed. Variables: {{name}}, {{plan_type}}, {{expiry_date}}, {{days_overdue}}, {{gym}}" },
-  { key: "invoice", label: "Invoice share", hint: "Variables: {{name}}, {{invoice_number}}, {{amount}}, {{currency}}, {{invoice_link}}, {{gym}}" },
   { key: "payment_due", label: "Payment due", hint: "Variables: {{name}}, {{balance}}, {{currency}}, {{gym}}" },
 ];
 
