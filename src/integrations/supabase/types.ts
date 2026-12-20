@@ -27,6 +27,7 @@ export type Database = {
           metadata: Json | null
           summary: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_id?: string | null
@@ -53,89 +54,6 @@ export type Database = {
         }
         Relationships: []
       }
-      biometric_attendance: {
-        Row: {
-          created_at: string
-          device_ip: string
-          device_user_id: string
-          id: string
-          io_state: number | null
-          member_id: string | null
-          punch_time: string
-          verify_type: number | null
-        }
-        Insert: {
-          created_at?: string
-          device_ip: string
-          device_user_id: string
-          id?: string
-          io_state?: number | null
-          member_id?: string | null
-          punch_time: string
-          verify_type?: number | null
-        }
-        Update: {
-          created_at?: string
-          device_ip?: string
-          device_user_id?: string
-          id?: string
-          io_state?: number | null
-          member_id?: string | null
-          punch_time?: string
-          verify_type?: number | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "biometric_attendance_member_id_fkey"
-            columns: ["member_id"]
-            isOneToOne: false
-            referencedRelation: "members"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      biometric_device_enrollment: {
-        Row: {
-          device_ip: string
-          enrolled: boolean
-          id: string
-          member_id: string | null
-          staff_id: string | null
-          synced_at: string | null
-        }
-        Insert: {
-          device_ip: string
-          enrolled?: boolean
-          id?: string
-          member_id?: string | null
-          staff_id?: string | null
-          synced_at?: string | null
-        }
-        Update: {
-          device_ip?: string
-          enrolled?: boolean
-          id?: string
-          member_id?: string | null
-          staff_id?: string | null
-          synced_at?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "biometric_device_enrollment_member_id_fkey"
-            columns: ["member_id"]
-            isOneToOne: false
-            referencedRelation: "members"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "biometric_device_enrollment_staff_id_fkey"
-            columns: ["staff_id"]
-            isOneToOne: false
-            referencedRelation: "staff"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       gym_settings: {
         Row: {
           address: string | null
@@ -151,10 +69,11 @@ export type Database = {
           name: string
           phone: string | null
           tagline: string | null
-          templates: Json
+          templates: NonNullable<Json>
           updated_at: string
           whatsapp_country_code: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           created_at?: string
@@ -169,7 +88,7 @@ export type Database = {
           name?: string
           phone?: string | null
           tagline?: string | null
-          templates?: Json
+          templates?: NonNullable<Json>
           updated_at?: string
           whatsapp_country_code?: string
         }
@@ -187,7 +106,7 @@ export type Database = {
           name?: string
           phone?: string | null
           tagline?: string | null
-          templates?: Json
+          templates?: NonNullable<Json>
           updated_at?: string
           whatsapp_country_code?: string
         }
@@ -203,6 +122,7 @@ export type Database = {
           qty: number
           unit_price: number
         }
+        ComputedFields: never
         Insert: {
           amount?: number
           created_at?: string
@@ -252,6 +172,7 @@ export type Database = {
           total: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount_paid?: number
           created_at?: string
@@ -320,6 +241,7 @@ export type Database = {
           performed_by: string | null
           template_key: string | null
         }
+        ComputedFields: never
         Insert: {
           body?: string | null
           created_at?: string
@@ -362,6 +284,7 @@ export type Database = {
           order_index: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           color?: string | null
           created_at?: string
@@ -396,6 +319,7 @@ export type Database = {
           source_categories: string[]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           created_at?: string
@@ -439,6 +363,7 @@ export type Database = {
           stage_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           converted_at?: string | null
           converted_member_id?: string | null
@@ -524,6 +449,7 @@ export type Database = {
           occurred_at: string
           plan_type: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           id?: string
@@ -564,8 +490,6 @@ export type Database = {
           address: string | null
           amount_paid: number
           balance_due: number
-          biometric_active: boolean | null
-          biometric_uid: number | null
           bonus_months: number
           created_at: string
           deleted_at: string | null
@@ -576,7 +500,6 @@ export type Database = {
           emergency_contact: string | null
           expiry_date: string
           frozen_at: string | null
-          frozen_until: string | null
           full_name: string
           id: string
           legacy_id: string | null
@@ -591,12 +514,11 @@ export type Database = {
           trainer_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           amount_paid?: number
           balance_due?: number
-          biometric_active?: boolean | null
-          biometric_uid?: number | null
           bonus_months?: number
           created_at?: string
           deleted_at?: string | null
@@ -607,7 +529,6 @@ export type Database = {
           emergency_contact?: string | null
           expiry_date?: string
           frozen_at?: string | null
-          frozen_until?: string | null
           full_name: string
           id?: string
           legacy_id?: string | null
@@ -626,8 +547,6 @@ export type Database = {
           address?: string | null
           amount_paid?: number
           balance_due?: number
-          biometric_active?: boolean | null
-          biometric_uid?: number | null
           bonus_months?: number
           created_at?: string
           deleted_at?: string | null
@@ -638,7 +557,6 @@ export type Database = {
           emergency_contact?: string | null
           expiry_date?: string
           frozen_at?: string | null
-          frozen_until?: string | null
           full_name?: string
           id?: string
           legacy_id?: string | null
@@ -680,6 +598,7 @@ export type Database = {
           sent_by: string | null
           template_key: string | null
         }
+        ComputedFields: never
         Insert: {
           body: string
           channel?: string
@@ -730,6 +649,7 @@ export type Database = {
           note: string | null
           paid_at: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -792,6 +712,7 @@ export type Database = {
           price: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -821,6 +742,7 @@ export type Database = {
           phone: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -849,6 +771,7 @@ export type Database = {
           recorded_at: string
           weight: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           goals?: string | null
@@ -899,6 +822,7 @@ export type Database = {
           starts_on: string
           trainer_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_at?: string | null
@@ -968,6 +892,7 @@ export type Database = {
           sessions: number
           validity_days: number
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -1001,6 +926,7 @@ export type Database = {
           scheduled_at: string
           trainer_id: string | null
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           created_at?: string
@@ -1045,8 +971,6 @@ export type Database = {
       staff: {
         Row: {
           active: boolean
-          biometric_active: boolean
-          biometric_uid: number | null
           created_at: string
           deleted_at: string | null
           deleted_by: string | null
@@ -1062,10 +986,9 @@ export type Database = {
           updated_at: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
-          biometric_active?: boolean
-          biometric_uid?: number | null
           created_at?: string
           deleted_at?: string | null
           deleted_by?: string | null
@@ -1083,8 +1006,6 @@ export type Database = {
         }
         Update: {
           active?: boolean
-          biometric_active?: boolean
-          biometric_uid?: number | null
           created_at?: string
           deleted_at?: string | null
           deleted_by?: string | null
@@ -1102,38 +1023,6 @@ export type Database = {
         }
         Relationships: []
       }
-      staff_attendance: {
-        Row: {
-          check_in: string
-          check_out: string | null
-          created_at: string
-          id: string
-          staff_id: string
-        }
-        Insert: {
-          check_in: string
-          check_out?: string | null
-          created_at?: string
-          id?: string
-          staff_id: string
-        }
-        Update: {
-          check_in?: string
-          check_out?: string | null
-          created_at?: string
-          id?: string
-          staff_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "staff_attendance_staff_id_fkey"
-            columns: ["staff_id"]
-            isOneToOne: false
-            referencedRelation: "staff"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       user_roles: {
         Row: {
           created_at: string
@@ -1141,6 +1030,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1170,7 +1060,6 @@ export type Database = {
           emergency_contact: string | null
           expiry_date: string | null
           frozen_at: string | null
-          frozen_until: string | null
           full_name: string | null
           id: string | null
           legacy_id: string | null
@@ -1186,6 +1075,7 @@ export type Database = {
           trainer_id: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           amount_paid?: number | null
@@ -1198,7 +1088,6 @@ export type Database = {
           emergency_contact?: string | null
           expiry_date?: string | null
           frozen_at?: string | null
-          frozen_until?: string | null
           full_name?: string | null
           id?: string | null
           legacy_id?: string | null
@@ -1226,7 +1115,6 @@ export type Database = {
           emergency_contact?: string | null
           expiry_date?: string | null
           frozen_at?: string | null
-          frozen_until?: string | null
           full_name?: string | null
           id?: string | null
           legacy_id?: string | null
@@ -1261,10 +1149,9 @@ export type Database = {
       }
     }
     Functions: {
-      purge_expired_soft_deletes: { Args: never; Returns: Json }
-      unfreeze_member: {
-        Args: { p_member_id: string }
-        Returns: Database["public"]["Tables"]["members"]["Row"]
+      purge_expired_soft_deletes: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
       }
     }
     Enums: {
