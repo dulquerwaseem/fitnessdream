@@ -21,7 +21,8 @@ import {
 import { fmtCurrency, fmtDate, fmtDateTime, initials, addMonthsISO, addDaysISO, todayISO, localISO } from "@/lib/format";
 import { computeStatus } from "@/lib/member-status";
 import { normalizePhone, openWhatsApp, renderTemplate } from "@/lib/phone";
-import { buildPaymentSplit, downloadInvoicePdf, generateInvoicePdf, printInvoicePdf, toPdfInput } from "@/lib/pdf";
+import { buildPaymentSplit, downloadInvoicePdf, printInvoicePdf } from "@/lib/pdf";
+import { shareInvoiceOnWhatsApp } from "@/lib/invoice-share";
 import { splitMismatch, useSplitPayment, SplitPaymentFields } from "@/components/split-payment";
 import { softDelete } from "@/lib/soft-delete";
 import { useTrainers } from "@/hooks/use-trainers";
@@ -57,6 +58,7 @@ const statusStyles: Record<string, string> = {
 };
 
 const UNASSIGNED = "__unassigned__";
+const ADVANCE = "__advance__";
 
 function MemberDetail() {
   const { id } = Route.useParams();
@@ -178,6 +180,17 @@ function MemberDetail() {
     return events.sort((a, b) => (a.at < b.at ? 1 : -1));
   }, [m, payments, invoices, ptEnrollments, messages, currency]);
 
+  // Unpaid/partial invoices only — a payment never applies to an already-paid
+  // one. Oldest first so the generic "Add payment" dialog can default to it.
+  // Must run unconditionally (before the isLoading/!m guards below) — every
+  // hook in this component has to fire on every render, loading or not.
+  const unpaidInvoices = useMemo(
+    () => (invoices ?? [])
+      .filter(i => i.status !== "paid")
+      .sort((a, b) => new Date(a.issued_at).getTime() - new Date(b.issued_at).getTime()),
+    [invoices],
+  );
+
   if (isLoading) return <div><Skeleton className="h-40 rounded-xl" /></div>;
   if (!m) return <div className="text-center py-16 text-muted-foreground">Member not found. <Link to="/members" className="text-primary story-link">Back to list</Link></div>;
 
@@ -296,7 +309,7 @@ function MemberDetail() {
     setPayOpen(true);
   };
   const openPayGeneric = () => {
-    setPayInvoiceId(null);
+    setPayInvoiceId(unpaidInvoices[0]?.id ?? null);
     setPayAmount(balanceDue);
     paySplit.reset();
     setPayDate(todayISO());
@@ -306,8 +319,24 @@ function MemberDetail() {
     const amount = Number(payAmount);
     if (!amount || amount <= 0) return toast.error("Enter an amount");
     if (splitMismatch(paySplit.entered, amount)) return toast.error("Cash + UPI + Card must add up to the amount paid");
-    const paidAt = new Date(payDate + "T" + new Date().toISOString().slice(11, 19)).toISOString();
-    const rows = paySplit.rows({ member_id: id, invoice_id: payInvoiceId, paid_at: paidAt });
+    // On the picked date being today, omit paid_at entirely so the DB's own
+    // now() default fires — a string built from today's date plus the
+    // current UTC clock-time, then parsed as *local*, used to silently shift
+    // the stored instant by the local UTC offset (IST: 5:30). For a genuinely
+    // backdated date, build the timestamp from local date/time components
+    // directly so there's no string/timezone ambiguity.
+    const now = new Date();
+    let paidAt: string | undefined;
+    if (payDate !== todayISO()) {
+      const [y, mo, d] = payDate.split("-").map(Number);
+      paidAt = new Date(y, mo - 1, d, now.getHours(), now.getMinutes(), now.getSeconds()).toISOString();
+    }
+    // Spread conditionally — passing `paid_at: undefined` directly leaves the
+    // key present (with an undefined value) on the row object, and the
+    // Supabase client serializes that as an explicit null rather than
+    // omitting the column, which trips the NOT NULL constraint. Omitting the
+    // key entirely lets the DB's own now() default apply.
+    const rows = paySplit.rows({ member_id: id, invoice_id: payInvoiceId, ...(paidAt ? { paid_at: paidAt } : {}) });
     if (!rows.length) return toast.error("Enter at least one amount");
     const { error } = await supabase.from("payments").insert(rows);
     if (error) return toast.error(error.message);
@@ -355,7 +384,7 @@ function MemberDetail() {
     const [{ data: inv }, { data: items }, { data: invPays }] = await Promise.all([
       supabase.from("invoices").select("*").eq("id", invId).single(),
       supabase.from("invoice_items").select("*").eq("invoice_id", invId),
-      supabase.from("payments").select("mode, amount").eq("invoice_id", invId).is("deleted_at", null),
+      supabase.from("payments").select("mode, amount, paid_at").eq("invoice_id", invId).is("deleted_at", null),
     ]);
     if (!inv) return;
     downloadInvoicePdf({
@@ -364,6 +393,8 @@ function MemberDetail() {
       member: { full_name: m.full_name ?? undefined, phone: m.phone ?? undefined },
       gym: gym as any,
       paymentSplit: buildPaymentSplit(invPays ?? [], inv),
+      trainerName: assignedTrainer?.full_name ?? null,
+      payments: invPays ?? [],
     });
   };
 
@@ -371,7 +402,7 @@ function MemberDetail() {
     const [{ data: inv }, { data: items }, { data: invPays }] = await Promise.all([
       supabase.from("invoices").select("*").eq("id", invId).single(),
       supabase.from("invoice_items").select("*").eq("invoice_id", invId),
-      supabase.from("payments").select("mode, amount").eq("invoice_id", invId).is("deleted_at", null),
+      supabase.from("payments").select("mode, amount, paid_at").eq("invoice_id", invId).is("deleted_at", null),
     ]);
     if (!inv) return;
     printInvoicePdf({
@@ -380,63 +411,31 @@ function MemberDetail() {
       member: { full_name: m.full_name ?? undefined, phone: m.phone ?? undefined },
       gym: gym as any,
       paymentSplit: buildPaymentSplit(invPays ?? [], inv),
+      trainerName: assignedTrainer?.full_name ?? null,
+      payments: invPays ?? [],
     });
   };
 
   const shareInvoice = async (inv: any) => {
-    const t = toast.loading("Preparing invoice…");
-    let invoiceLink = "";
-    try {
-      const [{ data: items }, { data: invPays }] = await Promise.all([
-        supabase.from("invoice_items").select("*").eq("invoice_id", inv.id),
-        supabase.from("payments").select("mode, amount").eq("invoice_id", inv.id).is("deleted_at", null),
-      ]);
-      const shareArgs = {
-        invoice: inv,
-        items: (items ?? []) as any,
-        member: { full_name: m.full_name ?? undefined, phone: m.phone ?? undefined },
-        gym: gym as any,
-        paymentSplit: buildPaymentSplit(invPays ?? [], inv),
-      };
-      const { shareInvoicePdfFile } = await import("@/lib/pdf");
-      const shared = await shareInvoicePdfFile(shareArgs);
-      if (shared) {
-        toast.dismiss(t);
-        supabase.from("messages_log").insert({
-          member_id: id, channel: "whatsapp", template_key: "invoice", body: `Shared invoice #${inv.number}`,
-        }).then(() => qc.invalidateQueries({ queryKey: ["member-messages", id] }));
-        return;
-      }
-      const doc = generateInvoicePdf(toPdfInput(shareArgs));
-      const blob = doc.output("blob");
-      const path = `${id}/invoice-${inv.number}.pdf`;
-      const up = await supabase.storage.from("invoices").upload(path, blob, {
-        contentType: "application/pdf", upsert: true,
-      });
-      if (up.error) throw up.error;
-      const signed = await supabase.storage.from("invoices").createSignedUrl(path, 60 * 60 * 24 * 60);
-      if (signed.error) throw signed.error;
-      invoiceLink = signed.data.signedUrl;
-    } catch (e: any) {
-      toast.dismiss(t);
-      toast.error("Could not create invoice link: " + (e?.message ?? "unknown"));
-      return;
-    }
-    toast.dismiss(t);
-    const tpl = templates.invoice ?? "Hi {{name}}, your invoice #{{invoice_number}} for {{currency}}{{amount}} at {{gym}} is ready.\n\nView / download: {{invoice_link}}";
-    const withLink = tpl.includes("{{invoice_link}}") ? tpl : `${tpl}\n\nView / download: {{invoice_link}}`;
-    const msg = renderTemplate(withLink, {
-      name: m.full_name ?? "",
-      invoice_number: inv.number,
-      currency,
-      amount: Number(inv.total).toLocaleString("en-IN"),
-      gym: gym?.name ?? "Fitness Dream",
-      invoice_link: invoiceLink,
+    const [{ data: items }, { data: invPays }] = await Promise.all([
+      supabase.from("invoice_items").select("*").eq("invoice_id", inv.id),
+      supabase.from("payments").select("mode, amount, paid_at").eq("invoice_id", inv.id).is("deleted_at", null),
+    ]);
+    await shareInvoiceOnWhatsApp({
+      invoiceId: inv.id,
+      invoice: inv,
+      items: (items ?? []) as any,
+      member: { full_name: m.full_name ?? undefined, phone: m.phone ?? undefined },
+      gym: gym as any,
+      paymentSplit: buildPaymentSplit(invPays ?? [], inv),
+      trainerName: assignedTrainer?.full_name ?? null,
+      payments: invPays ?? [],
+      memberId: id,
+      memberName: m.full_name,
+      memberPhone: m.phone,
+      whatsappCountryCode: gym?.whatsapp_country_code,
     });
-    openWhatsApp(m.phone ?? "", msg, gym?.whatsapp_country_code ?? "91");
-    supabase.from("messages_log").insert({
-      member_id: id, channel: "whatsapp", template_key: "invoice", body: msg,
-    }).then(() => qc.invalidateQueries({ queryKey: ["member-messages", id] }));
+    qc.invalidateQueries({ queryKey: ["member-messages", id] });
   };
 
   const addPtPackage = async () => {
@@ -1001,6 +1000,23 @@ function MemberDetail() {
         <DialogContent>
           <DialogHeader><DialogTitle>Record payment</DialogTitle></DialogHeader>
           <div className="grid gap-3">
+            <div className="space-y-2">
+              <Label>Applies to</Label>
+              <Select
+                value={payInvoiceId ?? ADVANCE}
+                onValueChange={(v) => setPayInvoiceId(v === ADVANCE ? null : v)}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ADVANCE}>Advance / other (no invoice)</SelectItem>
+                  {unpaidInvoices.map((i) => (
+                    <SelectItem key={i.id} value={i.id}>
+                      #{i.number} · Due {fmtCurrency(Number(i.total) - Number(i.amount_paid))}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="space-y-2"><Label>Amount</Label><MoneyInput value={payAmount} onChange={setPayAmount} /></div>
             <div className="space-y-2">
               <Label>Split by payment method</Label>

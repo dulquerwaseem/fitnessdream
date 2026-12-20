@@ -9,11 +9,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/page-header";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fmtCurrency, fmtDate, localISO } from "@/lib/format";
-import { buildPaymentSplit, downloadInvoicePdf, printInvoicePdf, shareInvoicePdfFile } from "@/lib/pdf";
+import { buildPaymentSplit, printInvoicePdf } from "@/lib/pdf";
+import { shareInvoiceOnWhatsApp } from "@/lib/invoice-share";
 import { useSession } from "@/hooks/use-session";
 import { CountUp } from "@/components/count-up";
-import { toast } from "sonner";
-import { Plus, Printer, Receipt, Send, TrendingUp, Wallet } from "lucide-react";
+import { Plus, Printer, ReceiptIndianRupee, Send, TrendingUp, Wallet } from "lucide-react";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid,
 } from "recharts";
@@ -23,7 +23,7 @@ const billingSearchSchema = z.object({
   pending: z.boolean().optional().catch(undefined),
 });
 
-export const Route = createFileRoute("/_authenticated/billing")({
+export const Route = createFileRoute("/_authenticated/billing/")({
   validateSearch: (s) => billingSearchSchema.parse(s),
   head: () => ({
     meta: [
@@ -99,7 +99,7 @@ function BillingPage() {
         <div className="grid gap-3">{Array.from({length:5}).map((_,i)=> <Skeleton key={i} className="h-16 rounded-xl" />)}</div>
       ) : (filtered.length === 0) ? (
         <Card className="border-dashed"><CardContent className="py-16 text-center">
-          <Receipt className="h-10 w-10 mx-auto text-muted-foreground mb-3" />
+          <ReceiptIndianRupee className="h-10 w-10 mx-auto text-muted-foreground mb-3" />
           <p className="text-muted-foreground mb-3">No invoices {modeFilter !== "all" ? `for ${modeFilter}` : "yet"}.</p>
           {modeFilter === "all" && (
             <Button asChild className="gradient-primary text-primary-foreground"><Link to="/billing/new">Create first invoice</Link></Button>
@@ -111,7 +111,7 @@ function BillingPage() {
             <Link key={inv.id} to="/billing/$id" params={{ id: inv.id }}>
               <Card className="card-hover"><CardContent className="p-4 flex items-center gap-4">
                 <div className="h-10 w-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                  <Receipt className="h-4 w-4" />
+                  <ReceiptIndianRupee className="h-4 w-4" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -141,24 +141,27 @@ function BillingPage() {
                     e.preventDefault();
                     e.stopPropagation();
                     const [{ data: full }, { data: items }, { data: pays }] = await Promise.all([
-                      supabase.from("invoices").select("*, members(full_name, phone)").eq("id", inv.id).single(),
+                      supabase.from("invoices").select("*, members(full_name, phone, trainer:staff!members_trainer_id_fkey(full_name))").eq("id", inv.id).single(),
                       supabase.from("invoice_items").select("*").eq("invoice_id", inv.id),
-                      supabase.from("payments").select("mode, amount").eq("invoice_id", inv.id).is("deleted_at", null),
+                      supabase.from("payments").select("mode, amount, paid_at").eq("invoice_id", inv.id).is("deleted_at", null),
                     ]);
                     const { data: gym } = await supabase.from("gym_settings").select("*").maybeSingle();
                     if (!full) return;
-                    const args = {
+                    const member = (full as any).members ?? null;
+                    await shareInvoiceOnWhatsApp({
+                      invoiceId: inv.id,
                       invoice: full as any,
                       items: (items ?? []) as any,
-                      member: (full as any).members ?? null,
+                      member,
                       gym: gym as any,
                       paymentSplit: buildPaymentSplit(pays ?? [], full),
-                    };
-                    const shared = await shareInvoicePdfFile(args);
-                    if (!shared) {
-                      downloadInvoicePdf(args);
-                      toast.message("Sharing not supported — downloaded PDF instead.");
-                    }
+                      trainerName: member?.trainer?.full_name ?? null,
+                      payments: pays ?? [],
+                      memberId: full.member_id,
+                      memberName: member?.full_name,
+                      memberPhone: member?.phone,
+                      whatsappCountryCode: gym?.whatsapp_country_code,
+                    });
                   }}
                 >
                   <Send className="h-4 w-4" />
@@ -172,9 +175,9 @@ function BillingPage() {
                     e.preventDefault();
                     e.stopPropagation();
                     const [{ data: full }, { data: items }, { data: pays }] = await Promise.all([
-                      supabase.from("invoices").select("*, members(full_name, phone)").eq("id", inv.id).single(),
+                      supabase.from("invoices").select("*, members(full_name, phone, trainer:staff!members_trainer_id_fkey(full_name))").eq("id", inv.id).single(),
                       supabase.from("invoice_items").select("*").eq("invoice_id", inv.id),
-                      supabase.from("payments").select("mode, amount").eq("invoice_id", inv.id).is("deleted_at", null),
+                      supabase.from("payments").select("mode, amount, paid_at").eq("invoice_id", inv.id).is("deleted_at", null),
                     ]);
                     const { data: gym } = await supabase.from("gym_settings").select("*").maybeSingle();
                     if (!full) return;
@@ -184,6 +187,8 @@ function BillingPage() {
                       member: (full as any).members ?? null,
                       gym: gym as any,
                       paymentSplit: buildPaymentSplit(pays ?? [], full),
+                      trainerName: (full as any).members?.trainer?.full_name ?? null,
+                      payments: pays ?? [],
                     });
                   }}
                 >

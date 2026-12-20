@@ -12,12 +12,13 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
-import { Route as AuthenticatedBillingRouteImport } from './routes/_authenticated/billing'
 import { Route as AuthenticatedBiometricDevicesRouteImport } from './routes/_authenticated/biometric-devices'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedPtRouteImport } from './routes/_authenticated/pt'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedStaffRouteImport } from './routes/_authenticated/staff'
+import { Route as ICodeRouteImport } from './routes/i.$code'
+import { Route as AuthenticatedBillingIndexRouteImport } from './routes/_authenticated/billing.index'
 import { Route as AuthenticatedBillingIdRouteImport } from './routes/_authenticated/billing.$id'
 import { Route as AuthenticatedBillingNewRouteImport } from './routes/_authenticated/billing.new'
 import { Route as AuthenticatedLeadsIndexRouteImport } from './routes/_authenticated/leads.index'
@@ -40,11 +41,6 @@ const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
   getParentRoute: () => rootRouteImport,
-} as any)
-const AuthenticatedBillingRoute = AuthenticatedBillingRouteImport.update({
-  id: '/billing',
-  path: '/billing',
-  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedBiometricDevicesRoute =
   AuthenticatedBiometricDevicesRouteImport.update({
@@ -72,15 +68,26 @@ const AuthenticatedStaffRoute = AuthenticatedStaffRouteImport.update({
   path: '/staff',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ICodeRoute = ICodeRouteImport.update({
+  id: '/i/$code',
+  path: '/i/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedBillingIndexRoute =
+  AuthenticatedBillingIndexRouteImport.update({
+    id: '/billing/',
+    path: '/billing/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedBillingIdRoute = AuthenticatedBillingIdRouteImport.update({
-  id: '/$id',
-  path: '/$id',
-  getParentRoute: () => AuthenticatedBillingRoute,
+  id: '/billing/$id',
+  path: '/billing/$id',
+  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedBillingNewRoute = AuthenticatedBillingNewRouteImport.update({
-  id: '/new',
-  path: '/new',
-  getParentRoute: () => AuthenticatedBillingRoute,
+  id: '/billing/new',
+  path: '/billing/new',
+  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedLeadsIndexRoute = AuthenticatedLeadsIndexRouteImport.update({
   id: '/leads/',
@@ -117,36 +124,38 @@ const AuthenticatedMembersNewRoute = AuthenticatedMembersNewRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
-  '/billing': typeof AuthenticatedBillingRouteWithChildren
   '/biometric-devices': typeof AuthenticatedBiometricDevicesRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/pt': typeof AuthenticatedPtRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/staff': typeof AuthenticatedStaffRoute
+  '/i/$code': typeof ICodeRoute
   '/billing/$id': typeof AuthenticatedBillingIdRoute
   '/billing/new': typeof AuthenticatedBillingNewRoute
   '/leads/$id': typeof AuthenticatedLeadsIdRoute
   '/leads/new': typeof AuthenticatedLeadsNewRoute
   '/members/$id': typeof AuthenticatedMembersIdRoute
   '/members/new': typeof AuthenticatedMembersNewRoute
+  '/billing/': typeof AuthenticatedBillingIndexRoute
   '/leads/': typeof AuthenticatedLeadsIndexRoute
   '/members/': typeof AuthenticatedMembersIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
-  '/billing': typeof AuthenticatedBillingRouteWithChildren
   '/biometric-devices': typeof AuthenticatedBiometricDevicesRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/pt': typeof AuthenticatedPtRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/staff': typeof AuthenticatedStaffRoute
+  '/i/$code': typeof ICodeRoute
   '/billing/$id': typeof AuthenticatedBillingIdRoute
   '/billing/new': typeof AuthenticatedBillingNewRoute
   '/leads/$id': typeof AuthenticatedLeadsIdRoute
   '/leads/new': typeof AuthenticatedLeadsNewRoute
   '/members/$id': typeof AuthenticatedMembersIdRoute
   '/members/new': typeof AuthenticatedMembersNewRoute
+  '/billing': typeof AuthenticatedBillingIndexRoute
   '/leads': typeof AuthenticatedLeadsIndexRoute
   '/members': typeof AuthenticatedMembersIndexRoute
 }
@@ -155,18 +164,19 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
-  '/_authenticated/billing': typeof AuthenticatedBillingRouteWithChildren
   '/_authenticated/biometric-devices': typeof AuthenticatedBiometricDevicesRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/pt': typeof AuthenticatedPtRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/staff': typeof AuthenticatedStaffRoute
+  '/i/$code': typeof ICodeRoute
   '/_authenticated/billing/$id': typeof AuthenticatedBillingIdRoute
   '/_authenticated/billing/new': typeof AuthenticatedBillingNewRoute
   '/_authenticated/leads/$id': typeof AuthenticatedLeadsIdRoute
   '/_authenticated/leads/new': typeof AuthenticatedLeadsNewRoute
   '/_authenticated/members/$id': typeof AuthenticatedMembersIdRoute
   '/_authenticated/members/new': typeof AuthenticatedMembersNewRoute
+  '/_authenticated/billing/': typeof AuthenticatedBillingIndexRoute
   '/_authenticated/leads/': typeof AuthenticatedLeadsIndexRoute
   '/_authenticated/members/': typeof AuthenticatedMembersIndexRoute
 }
@@ -175,36 +185,38 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
-    | '/billing'
     | '/biometric-devices'
     | '/dashboard'
     | '/pt'
     | '/settings'
     | '/staff'
+    | '/i/$code'
     | '/billing/$id'
     | '/billing/new'
     | '/leads/$id'
     | '/leads/new'
     | '/members/$id'
     | '/members/new'
+    | '/billing/'
     | '/leads/'
     | '/members/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/auth'
-    | '/billing'
     | '/biometric-devices'
     | '/dashboard'
     | '/pt'
     | '/settings'
     | '/staff'
+    | '/i/$code'
     | '/billing/$id'
     | '/billing/new'
     | '/leads/$id'
     | '/leads/new'
     | '/members/$id'
     | '/members/new'
+    | '/billing'
     | '/leads'
     | '/members'
   id:
@@ -212,18 +224,19 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
-    | '/_authenticated/billing'
     | '/_authenticated/biometric-devices'
     | '/_authenticated/dashboard'
     | '/_authenticated/pt'
     | '/_authenticated/settings'
     | '/_authenticated/staff'
+    | '/i/$code'
     | '/_authenticated/billing/$id'
     | '/_authenticated/billing/new'
     | '/_authenticated/leads/$id'
     | '/_authenticated/leads/new'
     | '/_authenticated/members/$id'
     | '/_authenticated/members/new'
+    | '/_authenticated/billing/'
     | '/_authenticated/leads/'
     | '/_authenticated/members/'
   fileRoutesById: FileRoutesById
@@ -232,6 +245,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  ICodeRoute: typeof ICodeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -256,13 +270,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/_authenticated/billing': {
-      id: '/_authenticated/billing'
-      path: '/billing'
-      fullPath: '/billing'
-      preLoaderRoute: typeof AuthenticatedBillingRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/biometric-devices': {
       id: '/_authenticated/biometric-devices'
@@ -299,19 +306,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedStaffRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/i/$code': {
+      id: '/i/$code'
+      path: '/i/$code'
+      fullPath: '/i/$code'
+      preLoaderRoute: typeof ICodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/billing/': {
+      id: '/_authenticated/billing/'
+      path: '/billing'
+      fullPath: '/billing/'
+      preLoaderRoute: typeof AuthenticatedBillingIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/billing/$id': {
       id: '/_authenticated/billing/$id'
-      path: '/$id'
+      path: '/billing/$id'
       fullPath: '/billing/$id'
       preLoaderRoute: typeof AuthenticatedBillingIdRouteImport
-      parentRoute: typeof AuthenticatedBillingRoute
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/billing/new': {
       id: '/_authenticated/billing/new'
-      path: '/new'
+      path: '/billing/new'
       fullPath: '/billing/new'
       preLoaderRoute: typeof AuthenticatedBillingNewRouteImport
-      parentRoute: typeof AuthenticatedBillingRoute
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/leads/': {
       id: '/_authenticated/leads/'
@@ -358,45 +379,36 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface AuthenticatedBillingRouteChildren {
-  AuthenticatedBillingIdRoute: typeof AuthenticatedBillingIdRoute
-  AuthenticatedBillingNewRoute: typeof AuthenticatedBillingNewRoute
-}
-
-const AuthenticatedBillingRouteChildren: AuthenticatedBillingRouteChildren = {
-  AuthenticatedBillingIdRoute: AuthenticatedBillingIdRoute,
-  AuthenticatedBillingNewRoute: AuthenticatedBillingNewRoute,
-}
-
-const AuthenticatedBillingRouteWithChildren =
-  AuthenticatedBillingRoute._addFileChildren(AuthenticatedBillingRouteChildren)
-
 interface AuthenticatedRouteRouteChildren {
-  AuthenticatedBillingRoute: typeof AuthenticatedBillingRouteWithChildren
   AuthenticatedBiometricDevicesRoute: typeof AuthenticatedBiometricDevicesRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedPtRoute: typeof AuthenticatedPtRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedStaffRoute: typeof AuthenticatedStaffRoute
+  AuthenticatedBillingIdRoute: typeof AuthenticatedBillingIdRoute
+  AuthenticatedBillingNewRoute: typeof AuthenticatedBillingNewRoute
   AuthenticatedLeadsIdRoute: typeof AuthenticatedLeadsIdRoute
   AuthenticatedLeadsNewRoute: typeof AuthenticatedLeadsNewRoute
   AuthenticatedMembersIdRoute: typeof AuthenticatedMembersIdRoute
   AuthenticatedMembersNewRoute: typeof AuthenticatedMembersNewRoute
+  AuthenticatedBillingIndexRoute: typeof AuthenticatedBillingIndexRoute
   AuthenticatedLeadsIndexRoute: typeof AuthenticatedLeadsIndexRoute
   AuthenticatedMembersIndexRoute: typeof AuthenticatedMembersIndexRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
-  AuthenticatedBillingRoute: AuthenticatedBillingRouteWithChildren,
   AuthenticatedBiometricDevicesRoute: AuthenticatedBiometricDevicesRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedPtRoute: AuthenticatedPtRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedStaffRoute: AuthenticatedStaffRoute,
+  AuthenticatedBillingIdRoute: AuthenticatedBillingIdRoute,
+  AuthenticatedBillingNewRoute: AuthenticatedBillingNewRoute,
   AuthenticatedLeadsIdRoute: AuthenticatedLeadsIdRoute,
   AuthenticatedLeadsNewRoute: AuthenticatedLeadsNewRoute,
   AuthenticatedMembersIdRoute: AuthenticatedMembersIdRoute,
   AuthenticatedMembersNewRoute: AuthenticatedMembersNewRoute,
+  AuthenticatedBillingIndexRoute: AuthenticatedBillingIndexRoute,
   AuthenticatedLeadsIndexRoute: AuthenticatedLeadsIndexRoute,
   AuthenticatedMembersIndexRoute: AuthenticatedMembersIndexRoute,
 }
@@ -408,6 +420,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  ICodeRoute: ICodeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

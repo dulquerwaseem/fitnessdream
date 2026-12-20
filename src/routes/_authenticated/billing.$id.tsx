@@ -12,7 +12,8 @@ import { PageHeader } from "@/components/page-header";
 import { MoneyInput } from "@/components/money-input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { fmtCurrency, fmtDate, fmtDateTime, gstSplit } from "@/lib/format";
-import { buildPaymentSplit, downloadInvoicePdf, printInvoicePdf, shareInvoicePdfFile } from "@/lib/pdf";
+import { buildPaymentSplit, printInvoicePdf } from "@/lib/pdf";
+import { shareInvoiceOnWhatsApp } from "@/lib/invoice-share";
 import { useSplitPayment, SplitPaymentFields, splitMismatch } from "@/components/split-payment";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -33,7 +34,7 @@ function InvoiceDetail() {
 
   const { data: inv, isLoading } = useQuery({
     queryKey: ["invoice", id],
-    queryFn: async () => (await supabase.from("invoices").select("*, members(full_name, phone, email), invoice_items(*)").eq("id", id).maybeSingle()).data,
+    queryFn: async () => (await supabase.from("invoices").select("*, members(full_name, phone, email, trainer:staff!members_trainer_id_fkey(full_name)), invoice_items(*)").eq("id", id).maybeSingle()).data,
   });
   const { data: pays } = useQuery({
     queryKey: ["invoice-payments", id],
@@ -49,7 +50,8 @@ function InvoiceDetail() {
 
   const balance = Number(inv.total) - Number(inv.amount_paid);
   const gst = gstSplit(inv.total, gym?.gst_rate != null ? Number(gym.gst_rate) : 18);
-  const member = inv.members as { full_name?: string; phone?: string; email?: string } | null;
+  const member = inv.members as { full_name?: string; phone?: string; email?: string; trainer?: { full_name?: string } | null } | null;
+  const trainerName = member?.trainer?.full_name ?? null;
 
   const recordPayment = async () => {
     if (payAmt <= 0) return toast.error("Enter amount");
@@ -84,17 +86,23 @@ function InvoiceDetail() {
         description={`Issued ${fmtDate(inv.issued_at)}`}
         actions={
           <>
-            <Button variant="outline" onClick={() => printInvoicePdf({ invoice: inv, items, member, gym, paymentSplit: buildPaymentSplit(pays ?? [], inv) })}>
+            <Button variant="outline" onClick={() => printInvoicePdf({ invoice: inv, items, member, gym, paymentSplit: buildPaymentSplit(pays ?? [], inv), trainerName, payments: pays ?? [] })}>
               <Printer className="h-4 w-4 mr-1" /> Print
             </Button>
-            <Button variant="outline" onClick={async () => {
-              const args = { invoice: inv, items, member, gym, paymentSplit: buildPaymentSplit(pays ?? [], inv) };
-              const shared = await shareInvoicePdfFile(args);
-              if (!shared) {
-                downloadInvoicePdf(args);
-                toast.message("Sharing not supported in this browser — downloaded PDF instead.");
-              }
-            }}>
+            <Button variant="outline" onClick={() => shareInvoiceOnWhatsApp({
+              invoiceId: id,
+              invoice: inv,
+              items,
+              member,
+              gym,
+              paymentSplit: buildPaymentSplit(pays ?? [], inv),
+              trainerName,
+              payments: pays ?? [],
+              memberId: inv.member_id,
+              memberName: member?.full_name,
+              memberPhone: member?.phone,
+              whatsappCountryCode: gym?.whatsapp_country_code,
+            })}>
               <Send className="h-4 w-4 mr-1" /> Share Invoice
             </Button>
             {balance > 0 && (
