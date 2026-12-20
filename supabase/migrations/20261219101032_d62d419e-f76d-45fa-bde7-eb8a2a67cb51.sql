@@ -26,7 +26,7 @@ ALTER TABLE public.invoice_share_links ENABLE ROW LEVEL SECURITY;
 -- works if ever needed.
 CREATE POLICY "invoice_share_links staff insert" ON public.invoice_share_links
   FOR INSERT TO authenticated
-  WITH CHECK (public.current_user_has_any_role());
+  WITH CHECK (private.current_user_has_any_role());
 
 -- Deliberately no SELECT/UPDATE/DELETE policy for anon or authenticated.
 -- Codes are resolved two ways only: this RPC (reuse lookup, staff-gated,
@@ -71,7 +71,7 @@ DECLARE
   v_code TEXT;
   v_attempt INT := 0;
 BEGIN
-  IF NOT public.current_user_has_any_role() THEN
+  IF NOT private.current_user_has_any_role() THEN
     RAISE EXCEPTION 'not authorized';
   END IF;
 
