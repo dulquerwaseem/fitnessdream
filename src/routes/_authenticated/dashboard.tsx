@@ -12,7 +12,7 @@ import { useSession } from "@/hooks/use-session";
 import { CountUp } from "@/components/count-up";
 import {
   AlertTriangle, UserPlus, ArrowRight, ReceiptIndianRupee, MessageCircle,
-  Bell, Dumbbell, Snowflake, TrendingUp, Users,
+  Bell, Snowflake, TrendingUp, Users,
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -33,15 +33,13 @@ function useDashboard() {
       const monthStartTs = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
       const today = localISO(now);
       const in7 = localISO(new Date(now.getTime() + 7 * 86400000));
-      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
       const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
 
-      const [members, expiring, joins, frozen, ptToday, duePayments, stagesRes, leadsRes] = await Promise.all([
+      const [members, expiring, joins, frozen, duePayments, stagesRes, leadsRes] = await Promise.all([
         supabase.from("members").select("id", { count: "exact", head: true }).is("deleted_at", null).is("frozen_at", null).gte("expiry_date", today),
         supabase.from("members").select("id, full_name, expiry_date, phone, frozen_at").is("deleted_at", null).is("frozen_at", null).gte("expiry_date", today).lte("expiry_date", in7).order("expiry_date"),
         supabase.from("members").select("id", { count: "exact", head: true }).is("deleted_at", null).gte("created_at", monthStartTs),
         supabase.from("members").select("id", { count: "exact", head: true }).is("deleted_at", null).not("frozen_at", "is", null),
-        supabase.from("pt_sessions").select("id", { count: "exact", head: true }).is("deleted_at", null).gte("scheduled_at", todayStart).lt("scheduled_at", todayEnd),
         supabase.from("invoices").select("id", { count: "exact", head: true }).is("deleted_at", null).neq("status", "paid").lte("issued_at", todayEnd),
         supabase.from("lead_stages").select("id, follow_up_days"),
         supabase.from("leads").select("id, stage_id, last_contacted_at, next_follow_up_at, created_at, converted_member_id").is("deleted_at", null),
@@ -65,7 +63,6 @@ function useDashboard() {
         expiringList: (expiring.data ?? []).slice(0, 5),
         newJoins: joins.count ?? 0,
         frozenCount: frozen.count ?? 0,
-        ptToday: ptToday.count ?? 0,
         duePayments: duePayments.count ?? 0,
         followUpsDue,
         in7,
@@ -123,7 +120,6 @@ function StatsGrid({ data, isAdmin, revenueMTD }: { data: DashboardData; isAdmin
     { title: "Active members", value: data.activeCount, icon: Users, tone: "bg-primary/10 text-primary", to: "/members", search: { status: "active" } },
     { title: "Expiring in 7d", value: data.expiringCount, icon: AlertTriangle, tone: "bg-warning/15 text-warning", to: "/members", search: { status: "expiring_soon" } },
     { title: "Follow-ups due", value: data.followUpsDue, icon: Bell, tone: "bg-destructive/10 text-destructive", to: "/leads", search: { due: true } },
-    { title: "PT sessions today", value: data.ptToday, icon: Dumbbell, tone: "bg-chart-3/15 text-chart-3", to: "/pt", search: { today: true } },
     { title: "Frozen memberships", value: data.frozenCount, icon: Snowflake, tone: "bg-muted text-muted-foreground", to: "/members", search: { status: "frozen" } },
     { title: "New joins (MTD)", value: data.newJoins, icon: UserPlus, tone: "bg-success/15 text-success", to: "/members", search: { status: "new_mtd" } },
     { title: "Invoices pending", value: data.duePayments, icon: ReceiptIndianRupee, tone: "bg-warning/15 text-warning", to: "/billing", search: { pending: true } },
@@ -133,7 +129,10 @@ function StatsGrid({ data, isAdmin, revenueMTD }: { data: DashboardData; isAdmin
   }
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 items-start">
+    // auto-fit (not a fixed column count) so removing/adding a tile — e.g. the
+    // non-admin count of 6 vs admin's 7 — never leaves a half-empty last row:
+    // fewer tiles just means fewer, wider columns, always filling the row.
+    <div className="grid gap-4 items-start grid-cols-[repeat(auto-fit,minmax(160px,1fr))]">
       {tiles.map((t, i) => (
         <StatTile key={t.title} {...t} index={i} />
       ))}

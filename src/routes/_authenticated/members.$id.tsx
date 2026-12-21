@@ -29,6 +29,7 @@ import { useTrainers } from "@/hooks/use-trainers";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { MoneyInput } from "@/components/money-input";
 import { MemberBiometricTab } from "@/components/member-biometric-tab";
+import { PtEnrollDialog } from "@/components/pt-enroll-dialog";
 import { MemberAttendanceTab } from "@/components/member-attendance-tab";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
@@ -98,22 +99,9 @@ function MemberDetail() {
     return base;
   }, [trainers, assignedTrainer, m?.trainer_id]);
   const assignedTrainerInactive = !!assignedTrainer && (assignedTrainer.active === false || !!assignedTrainer.deleted_at);
-  const { data: ptPackages } = useQuery({
-    queryKey: ["pt-packages-active"],
-    queryFn: async () => (await supabase.from("pt_packages").select("*").eq("active", true)).data ?? [],
-  });
   const { data: ptEnrollments } = useQuery({
     queryKey: ["member-pt", id],
-    queryFn: async () => (await supabase.from("pt_enrollments").select("*").eq("member_id", id).is("deleted_at", null).order("created_at", { ascending: false })).data ?? [],
-  });
-  const { data: ptSessions } = useQuery({
-    queryKey: ["member-pt-sessions", id],
-    queryFn: async () => {
-      const { data: enrolls } = await supabase.from("pt_enrollments").select("id").eq("member_id", id).is("deleted_at", null);
-      const ids = (enrolls ?? []).map(e => e.id);
-      if (!ids.length) return [];
-      return (await supabase.from("pt_sessions").select("*").in("enrollment_id", ids).is("deleted_at", null).order("scheduled_at", { ascending: false })).data ?? [];
-    },
+    queryFn: async () => (await supabase.from("pt_enrollments").select("*, trainer:staff!pt_enrollments_trainer_id_fkey(full_name)").eq("member_id", id).is("deleted_at", null).order("created_at", { ascending: false })).data ?? [],
   });
   const { data: messages } = useQuery({
     queryKey: ["member-messages", id],
@@ -151,13 +139,6 @@ function MemberDetail() {
   const [invDesc, setInvDesc] = useState("");
   const [invAmount, setInvAmount] = useState(0);
 
-  const [ptOpen, setPtOpen] = useState(false);
-  const [ptPkg, setPtPkg] = useState("");
-  const [ptTrainer, setPtTrainer] = useState("");
-  const [ptTotal, setPtTotal] = useState(0);
-  const [ptPaid, setPtPaid] = useState(0);
-  const ptSplit = useSplitPayment();
-
   const [msgOpen, setMsgOpen] = useState(false);
   const [msgTemplateKey, setMsgTemplateKey] = useState<string>("");
   const [msgBody, setMsgBody] = useState("");
@@ -175,7 +156,7 @@ function MemberDetail() {
     if (m?.frozen_at) events.push({ at: m.frozen_at, text: `Membership frozen` });
     (payments ?? []).forEach(p => events.push({ at: p.paid_at, text: `Payment received: ${fmtCurrency(p.amount, currency)} (${p.mode})` }));
     (invoices ?? []).forEach(i => events.push({ at: i.issued_at, text: `Invoice ${i.number} issued: ${fmtCurrency(i.total, currency)} (${i.status})` }));
-    (ptEnrollments ?? []).forEach(e => events.push({ at: e.created_at, text: `PT package enrolled (${e.sessions_total} sessions)` }));
+    (ptEnrollments ?? []).forEach(e => events.push({ at: e.created_at, text: `PT enrolled: ${(e as any).program_name ?? "program"}` }));
     (messages ?? []).forEach(x => events.push({ at: x.sent_at, text: `WhatsApp sent${x.template_key ? ` · ${x.template_key}` : ""}` }));
     return events.sort((a, b) => (a.at < b.at ? 1 : -1));
   }, [m, payments, invoices, ptEnrollments, messages, currency]);
@@ -438,58 +419,6 @@ function MemberDetail() {
     qc.invalidateQueries({ queryKey: ["member-messages", id] });
   };
 
-  const addPtPackage = async () => {
-    const pkg = ptPackages?.find(p => p.id === ptPkg);
-    if (!pkg) return toast.error("Select a package");
-    const expiresOn = new Date();
-    expiresOn.setDate(expiresOn.getDate() + Number(pkg.validity_days ?? 60));
-    await supabase.from("pt_enrollments").insert({
-      member_id: id,
-      package_id: pkg.id,
-      trainer_id: ptTrainer || null,
-      sessions_total: pkg.sessions,
-      sessions_used: 0,
-      starts_on: todayISO(),
-      expires_on: localISO(expiresOn),
-    });
-    const total = Number(ptTotal);
-    const paid = Number(ptPaid);
-    if (total <= 0) return toast.error("Enter total fee");
-    if (paid > 0 && splitMismatch(ptSplit.entered, paid)) return toast.error("Cash + UPI + Card must add up to the amount paid");
-    const { data: inv } = await supabase.from("invoices").insert({
-      member_id: id, subtotal: total, total, amount_paid: paid,
-      status: paid <= 0 ? "unpaid" : paid >= total ? "paid" : "partial",
-      notes: `PT: ${pkg.name}`,
-    }).select("id").single();
-    if (inv) {
-      await supabase.from("invoice_items").insert({
-        invoice_id: inv.id, description: `PT — ${pkg.name}`, qty: 1, unit_price: total, amount: total,
-      });
-      if (paid > 0) {
-        const rows = ptSplit.rows({ member_id: id, invoice_id: inv.id });
-        if (rows.length) await supabase.from("payments").insert(rows);
-      }
-    }
-    toast.success("PT package added");
-    setPtOpen(false); setPtPkg(""); setPtTrainer(""); setPtTotal(0); setPtPaid(0); ptSplit.reset();
-    qc.invalidateQueries();
-  };
-
-  const logPtSession = async (enrollId: string, trainerId: string | null) => {
-    await supabase.from("pt_sessions").insert({
-      enrollment_id: enrollId,
-      trainer_id: trainerId,
-      scheduled_at: new Date().toISOString(),
-      completed_at: new Date().toISOString(),
-    });
-    const enr = ptEnrollments?.find(e => e.id === enrollId);
-    if (enr) {
-      await supabase.from("pt_enrollments").update({ sessions_used: (enr.sessions_used ?? 0) + 1 }).eq("id", enrollId);
-    }
-    toast.success("Session logged");
-    qc.invalidateQueries();
-  };
-
   const openMsg = () => {
     setMsgTemplateKey("");
     setMsgBody(`Hi ${m.full_name}, this is ${gym?.name ?? "Fitness Dream"}.`);
@@ -714,56 +643,26 @@ function MemberDetail() {
         <TabsContent value="pt" className="space-y-4">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-base">PT packages</CardTitle>
-              <Button size="sm" onClick={() => setPtOpen(true)}><Plus className="h-3.5 w-3.5 mr-1" /> Add PT package</Button>
+              <CardTitle className="text-base">Personal training</CardTitle>
+              <PtEnrollDialog
+                fixedMember={{ id, full_name: m.full_name, phone: m.phone }}
+                trigger={<Button size="sm"><Plus className="h-3.5 w-3.5 mr-1" /> Add PT package</Button>}
+              />
             </CardHeader>
             <CardContent className="p-0">
               {(ptEnrollments?.length ?? 0) === 0 ? (
-                <div className="p-6 text-center text-sm text-muted-foreground">No PT packages.</div>
+                <div className="p-6 text-center text-sm text-muted-foreground">No PT enrollments yet.</div>
               ) : (
                 <div className="divide-y">
-                  {ptEnrollments!.map(e => {
-                    const trainerName = trainers?.find(t => t.id === e.trainer_id)?.full_name ?? "—";
-                    const remaining = Math.max(0, (e.sessions_total ?? 0) - (e.sessions_used ?? 0));
-                    const pct = e.sessions_total ? Math.round(((e.sessions_used ?? 0) / e.sessions_total) * 100) : 0;
-                    return (
-                      <div key={e.id} className="p-4 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <div className="font-medium">Trainer: {trainerName}</div>
-                            <div className="text-xs text-muted-foreground">Starts {fmtDate(e.starts_on)} · Expires {fmtDate(e.expires_on)}</div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm">{e.sessions_used ?? 0}/{e.sessions_total} used · {remaining} left</span>
-                            <Button size="sm" variant="outline" disabled={remaining === 0} onClick={() => logPtSession(e.id, e.trainer_id)}>Mark session done</Button>
-                          </div>
-                        </div>
-                        <div className="h-2 bg-muted rounded-full overflow-hidden">
-                          <div
-                            key={pct}
-                            className="h-full w-full gradient-primary animate-fill-bar origin-left"
-                            style={{ "--fill-pct": pct / 100 } as React.CSSProperties}
-                          />
+                  {ptEnrollments!.map((e: any) => (
+                    <div key={e.id} className="flex flex-wrap items-center justify-between gap-2 p-4">
+                      <div>
+                        <div className="font-medium">{e.program_name ?? "—"}</div>
+                        <div className="text-xs text-muted-foreground">
+                          Trainer: {e.trainer?.full_name ?? "—"} · {fmtDate(e.starts_on)} – {fmtDate(e.expires_on)}
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle className="text-base">Session log</CardTitle></CardHeader>
-            <CardContent className="p-0">
-              {(ptSessions?.length ?? 0) === 0 ? (
-                <div className="p-6 text-center text-sm text-muted-foreground">No sessions logged.</div>
-              ) : (
-                <div className="divide-y">
-                  {ptSessions!.map(s => (
-                    <div key={s.id} className="flex items-center justify-between p-4 text-sm">
-                      <span>{fmtDateTime(s.scheduled_at)}</span>
-                      {s.completed_at ? <Badge className="bg-success/15 text-success border-success/30" variant="outline">Completed</Badge> : <Badge variant="outline">Scheduled</Badge>}
+                      <div className="font-semibold">{fmtCurrency(e.cost ?? 0, currency)}</div>
                     </div>
                   ))}
                 </div>
@@ -1045,44 +944,6 @@ function MemberDetail() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setInvOpen(false)}>Cancel</Button>
             <Button className="gradient-primary text-primary-foreground" onClick={createInvoice}>Create</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* PT Add Dialog */}
-      <Dialog open={ptOpen} onOpenChange={setPtOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Add PT package</DialogTitle></DialogHeader>
-          <div className="grid gap-3">
-            <div className="space-y-2">
-              <Label>Package</Label>
-              <Select value={ptPkg} onValueChange={(v) => setPtPkg(v)}>
-                <SelectTrigger><SelectValue placeholder="Select package" /></SelectTrigger>
-                <SelectContent>{ptPackages?.map(p => <SelectItem key={p.id} value={p.id}>{p.name} — {p.sessions} sessions</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Trainer</Label>
-              <Select value={ptTrainer} onValueChange={setPtTrainer}>
-                <SelectTrigger><SelectValue placeholder="Assign trainer" /></SelectTrigger>
-                <SelectContent>{trainers?.map(t => <SelectItem key={t.id} value={t.id}>{t.full_name}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2"><Label>Total fee</Label><MoneyInput value={ptTotal} onChange={setPtTotal} /></div>
-              <div className="space-y-2"><Label>Amount paid</Label><MoneyInput value={ptPaid} onChange={setPtPaid} /></div>
-            </div>
-            <div className="space-y-2">
-              <Label>Split by payment method</Label>
-              <SplitPaymentFields split={ptSplit} />
-              <p className={cn("text-xs", ptPaid > 0 && splitMismatch(ptSplit.entered, Number(ptPaid)) ? "text-destructive" : "text-muted-foreground")}>
-                Entered {fmtCurrency(ptSplit.entered)} of {fmtCurrency(ptPaid)}, remaining {fmtCurrency(Number(ptPaid) - ptSplit.entered)}
-              </p>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPtOpen(false)}>Cancel</Button>
-            <Button className="gradient-primary text-primary-foreground" disabled={ptPaid > 0 && splitMismatch(ptSplit.entered, Number(ptPaid))} onClick={addPtPackage}>Add</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
