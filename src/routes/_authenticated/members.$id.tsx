@@ -30,6 +30,7 @@ import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { MoneyInput } from "@/components/money-input";
 import { MemberBiometricTab } from "@/components/member-biometric-tab";
 import { PtEnrollDialog } from "@/components/pt-enroll-dialog";
+import { PtEnrollmentRowMenu } from "@/components/pt-enrollment-row-menu";
 import { MemberAttendanceTab } from "@/components/member-attendance-tab";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
@@ -101,7 +102,7 @@ function MemberDetail() {
   const assignedTrainerInactive = !!assignedTrainer && (assignedTrainer.active === false || !!assignedTrainer.deleted_at);
   const { data: ptEnrollments } = useQuery({
     queryKey: ["member-pt", id],
-    queryFn: async () => (await supabase.from("pt_enrollments").select("*, trainer:staff!pt_enrollments_trainer_id_fkey(full_name)").eq("member_id", id).is("deleted_at", null).order("created_at", { ascending: false })).data ?? [],
+    queryFn: async () => ((await supabase.from("pt_enrollments").select("*, trainer:staff!pt_enrollments_trainer_id_fkey(full_name), invoice:invoices!pt_enrollments_invoice_id_fkey(number)").eq("member_id", id).is("deleted_at", null).order("created_at", { ascending: false })).data ?? []) as any[],
   });
   const { data: messages } = useQuery({
     queryKey: ["member-messages", id],
@@ -662,7 +663,16 @@ function MemberDetail() {
                           Trainer: {e.trainer?.full_name ?? "—"} · {fmtDate(e.starts_on)} – {fmtDate(e.expires_on)}
                         </div>
                       </div>
-                      <div className="font-semibold">{fmtCurrency(e.cost ?? 0, currency)}</div>
+                      <div className="flex items-center gap-2">
+                        <div className="font-semibold">{fmtCurrency(e.cost ?? 0, currency)}</div>
+                        <PtEnrollmentRowMenu
+                          enrollment={e}
+                          memberId={id}
+                          memberName={m.full_name}
+                          memberPhone={m.phone}
+                          invoiceNumber={e.invoice?.number}
+                        />
+                      </div>
                     </div>
                   ))}
                 </div>

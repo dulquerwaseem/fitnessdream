@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
@@ -20,9 +20,19 @@ import { downloadInvoicePdf } from "@/lib/pdf";
 import { createInvoiceLink, buildInvoiceMessage } from "@/lib/invoice-share";
 import { openWhatsApp } from "@/lib/phone";
 import { toast } from "sonner";
-import { ChevronsUpDown, Download, MessageCircle, RefreshCcw } from "lucide-react";
+import { ChevronsUpDown, Download, Info, MessageCircle, RefreshCcw } from "lucide-react";
 
 type FixedMember = { id: string; full_name: string; phone: string | null };
+
+export type EditablePtEnrollment = {
+  id: string;
+  trainer_id: string | null;
+  program_name: string | null;
+  sessions_total: number | null;
+  starts_on: string;
+  expires_on: string | null;
+  cost: number | null;
+};
 
 type AddedState = {
   memberId: string;
@@ -38,17 +48,40 @@ type AddedState = {
 };
 
 /**
- * Shared "Enroll PT" flow: pick (or use a fixed) member, trainer, program
- * name, session count (informational only), start/end date, and cost — save
- * creates the pt_enrollments row and its invoice (mirroring the Add Member
- * flow), then shows the same kind of post-save popup (WhatsApp / download
- * PDF / view member). Used standalone on the PT page (member picker shown)
- * and embedded in a member's page (fixedMember supplied, no picker).
+ * Shared "Enroll PT" / "Edit PT enrollment" flow:
+ * - Create mode (no `enrollment` prop): pick (or use a fixed) member, trainer,
+ *   program name, session count (informational only), start/end date, and
+ *   cost — save creates the pt_enrollments row and its invoice (mirroring
+ *   the Add Member flow), then shows the same kind of post-save popup
+ *   (WhatsApp / download PDF / view member).
+ * - Edit mode (`enrollment` prop supplied): same form, pre-filled, but save
+ *   only updates the pt_enrollments row — it never creates or touches any
+ *   invoice/payment, even if cost changes (a visible note says so).
+ *
+ * Uncontrolled by default (pass `trigger`); pass `open`/`onOpenChange` to
+ * control it externally instead (e.g. opened from a row's "..." menu).
  */
-export function PtEnrollDialog({ fixedMember, trigger }: { fixedMember?: FixedMember; trigger: React.ReactNode }) {
+export function PtEnrollDialog({
+  fixedMember,
+  trigger,
+  enrollment,
+  open: openProp,
+  onOpenChange,
+}: {
+  fixedMember?: FixedMember;
+  trigger?: React.ReactNode;
+  enrollment?: EditablePtEnrollment;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+  const isEdit = !!enrollment;
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = openProp !== undefined;
+  const open = isControlled ? openProp : internalOpen;
+  const setOpen = isControlled ? onOpenChange! : setInternalOpen;
+
   const [memberPickerOpen, setMemberPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -64,6 +97,29 @@ export function PtEnrollDialog({ fixedMember, trigger }: { fixedMember?: FixedMe
   const [cost, setCost] = useState(0);
   const split = useSplitPayment();
 
+  // Populate (edit) or reset (create) the form whenever the dialog opens.
+  useEffect(() => {
+    if (!open) return;
+    if (enrollment) {
+      setTrainerId(enrollment.trainer_id ?? "");
+      setProgramName(enrollment.program_name ?? "");
+      setSessionsTotal(enrollment.sessions_total ?? 0);
+      setStartsOn(enrollment.starts_on);
+      setExpiresOn(enrollment.expires_on ?? "");
+      setCost(Number(enrollment.cost ?? 0));
+    } else {
+      setMemberId(fixedMember?.id ?? "");
+      setTrainerId("");
+      setProgramName("");
+      setSessionsTotal(10);
+      setStartsOn(todayISO());
+      setExpiresOn("");
+      setCost(0);
+      split.reset();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, enrollment?.id]);
+
   const { data: members } = useQuery({
     queryKey: ["members-brief"],
     enabled: !fixedMember && open,
@@ -74,17 +130,6 @@ export function PtEnrollDialog({ fixedMember, trigger }: { fixedMember?: FixedMe
     queryKey: ["gym-settings"],
     queryFn: async () => (await supabase.from("gym_settings").select("*").maybeSingle()).data,
   });
-
-  const resetForm = () => {
-    setMemberId(fixedMember?.id ?? "");
-    setTrainerId("");
-    setProgramName("");
-    setSessionsTotal(10);
-    setStartsOn(todayISO());
-    setExpiresOn("");
-    setCost(0);
-    split.reset();
-  };
 
   const chosenMember = fixedMember ?? members?.find((m) => m.id === memberId);
 
@@ -126,6 +171,7 @@ export function PtEnrollDialog({ fixedMember, trigger }: { fixedMember?: FixedMe
   // Creates the invoice + invoice_items for an already-saved enrollment, and
   // links it back via pt_enrollments.invoice_id. Never throws — returns an
   // error field so the caller can offer a Retry, same pattern as Add Member.
+  // Only ever called from the CREATE path — editing never calls this.
   const createPtInvoice = async (enrollmentId: string, memberIdForInvoice: string) => {
     const total = Number(cost);
     const paid = split.entered;
@@ -174,18 +220,49 @@ export function PtEnrollDialog({ fixedMember, trigger }: { fixedMember?: FixedMe
     }
   };
 
-  const save = async () => {
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["pt-enrollments"] });
+    qc.invalidateQueries({ queryKey: ["member-pt"] });
+  };
+
+  const saveEdit = async () => {
+    if (!enrollment) return;
+    if (!trainerId) return toast.error("Select a trainer");
+    if (!programName.trim()) return toast.error("Enter a program name");
+    if (!startsOn || !expiresOn) return toast.error("Enter start date and validity (end date)");
+    if (Number(cost) <= 0) return toast.error("Enter a cost");
+
+    setSaving(true);
+    const { error } = await supabase
+      .from("pt_enrollments")
+      .update({
+        trainer_id: trainerId,
+        program_name: programName.trim(),
+        sessions_total: Number(sessionsTotal) || 0,
+        starts_on: startsOn,
+        expires_on: expiresOn,
+        cost: Number(cost),
+      } as any)
+      .eq("id", enrollment.id);
+    setSaving(false);
+    if (error) return toast.error(error.message);
+    toast.success("PT enrollment updated");
+    invalidate();
+    setOpen(false);
+  };
+
+  const saveNew = async () => {
     if (!chosenMember) return toast.error("Select a member");
     if (!trainerId) return toast.error("Select a trainer");
     if (!programName.trim()) return toast.error("Enter a program name");
     if (!startsOn || !expiresOn) return toast.error("Enter start date and validity (end date)");
     if (Number(cost) <= 0) return toast.error("Enter a cost");
-    if (splitMismatch(split.entered, split.entered) && split.entered > Number(cost) + 0.004) {
+    if (split.entered > Number(cost) + 0.004) {
       return toast.error("Amount paid cannot exceed the cost");
     }
 
     setSaving(true);
-    const { data: enrollment, error: enrollErr } = await supabase
+    const { data: newEnrollment, error: enrollErr } = await supabase
       .from("pt_enrollments")
       .insert({
         member_id: chosenMember.id,
@@ -200,12 +277,12 @@ export function PtEnrollDialog({ fixedMember, trigger }: { fixedMember?: FixedMe
       } as any)
       .select("id")
       .single();
-    if (enrollErr || !enrollment) {
+    if (enrollErr || !newEnrollment) {
       setSaving(false);
       return toast.error(enrollErr?.message ?? "Could not create enrollment");
     }
 
-    const result = await createPtInvoice(enrollment.id, chosenMember.id);
+    const result = await createPtInvoice(newEnrollment.id, chosenMember.id);
     const invoiceFailed = !result.invoiceId;
     if (invoiceFailed) {
       toast.error("Enrollment saved but invoice failed", {
@@ -229,19 +306,14 @@ export function PtEnrollDialog({ fixedMember, trigger }: { fixedMember?: FixedMe
       balance,
       invoiceId: result.invoiceId,
       invoiceNumber: result.invoiceNumber,
-      enrollmentId: enrollment.id,
+      enrollmentId: newEnrollment.id,
       invoiceFailed,
     });
     if (result.invoiceId && result.invoiceNumber) {
       attachInvoiceLink(result.invoiceId, result.invoiceNumber, Number(cost), paid);
     }
-    qc.invalidateQueries({ queryKey: ["pt-enrollments"] });
-    qc.invalidateQueries({ queryKey: ["member-pt"] });
-  };
-
-  const closeForm = (next: boolean) => {
-    setOpen(next);
-    if (!next) resetForm();
+    invalidate();
+    setOpen(false);
   };
 
   const goToMember = () => {
@@ -262,10 +334,10 @@ export function PtEnrollDialog({ fixedMember, trigger }: { fixedMember?: FixedMe
 
   return (
     <>
-      <Dialog open={open} onOpenChange={closeForm}>
-        <DialogTrigger asChild>{trigger}</DialogTrigger>
+      <Dialog open={open} onOpenChange={setOpen}>
+        {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
         <DialogContent>
-          <DialogHeader><DialogTitle>Enroll PT</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{isEdit ? "Edit PT enrollment" : "Enroll PT"}</DialogTitle></DialogHeader>
           <div className="grid gap-3">
             {!fixedMember && (
               <div className="space-y-1">
@@ -323,23 +395,30 @@ export function PtEnrollDialog({ fixedMember, trigger }: { fixedMember?: FixedMe
               <div className="space-y-1"><Label>Start date</Label><Input type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} /></div>
               <div className="space-y-1"><Label>Validity (end date)</Label><Input type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} /></div>
             </div>
-            <div className="space-y-1">
-              <Label>Amount paid now</Label>
-              <SplitPaymentFields split={split} />
-              <p className={split.entered > Number(cost) + 0.004 ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-                Entered {fmtCurrency(split.entered)} of {fmtCurrency(cost)}, balance {fmtCurrency(Math.max(0, Number(cost) - split.entered))}
-                {split.entered > Number(cost) + 0.004 ? " — amount paid cannot exceed the cost" : ""}
+            {isEdit ? (
+              <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                Changing the cost here won't create a new invoice or change the existing one — it only updates this enrollment's own record.
               </p>
-            </div>
+            ) : (
+              <div className="space-y-1">
+                <Label>Amount paid now</Label>
+                <SplitPaymentFields split={split} />
+                <p className={split.entered > Number(cost) + 0.004 ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+                  Entered {fmtCurrency(split.entered)} of {fmtCurrency(cost)}, balance {fmtCurrency(Math.max(0, Number(cost) - split.entered))}
+                  {split.entered > Number(cost) + 0.004 ? " — amount paid cannot exceed the cost" : ""}
+                </p>
+              </div>
+            )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => closeForm(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
             <Button
               className="gradient-primary text-primary-foreground"
-              disabled={saving || split.entered > Number(cost) + 0.004}
-              onClick={async () => { await save(); setOpen(false); }}
+              disabled={saving || (!isEdit && split.entered > Number(cost) + 0.004)}
+              onClick={isEdit ? saveEdit : saveNew}
             >
-              {saving ? "Saving…" : "Save"}
+              {saving ? "Saving…" : isEdit ? "Save changes" : "Save"}
             </Button>
           </DialogFooter>
         </DialogContent>

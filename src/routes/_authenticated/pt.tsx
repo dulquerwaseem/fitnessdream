@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/page-header";
 import { PtEnrollDialog } from "@/components/pt-enroll-dialog";
+import { PtEnrollmentRowMenu } from "@/components/pt-enrollment-row-menu";
 import { fmtCurrency, fmtDate, todayISO } from "@/lib/format";
 import { Plus, Dumbbell, Search } from "lucide-react";
 
@@ -27,10 +28,10 @@ function PTPage() {
 
   const { data: enrollments, isLoading } = useQuery({
     queryKey: ["pt-enrollments"],
-    queryFn: async () => (await supabase.from("pt_enrollments")
-      .select("*, member:members!pt_enrollments_member_id_fkey(full_name, phone), trainer:staff!pt_enrollments_trainer_id_fkey(full_name), package:pt_packages!pt_enrollments_package_id_fkey(name)")
+    queryFn: async () => ((await supabase.from("pt_enrollments")
+      .select("*, member:members!pt_enrollments_member_id_fkey(full_name, phone), trainer:staff!pt_enrollments_trainer_id_fkey(full_name), package:pt_packages!pt_enrollments_package_id_fkey(name), invoice:invoices!pt_enrollments_invoice_id_fkey(number)")
       .is("deleted_at", null)
-      .order("created_at", { ascending: false })).data ?? [],
+      .order("created_at", { ascending: false })).data ?? []) as any[],
   });
 
   const today = todayISO();
@@ -96,6 +97,13 @@ function PTPage() {
                     <Badge variant="outline" className={expired ? "bg-destructive/10 text-destructive border-destructive/30" : "bg-success/15 text-success border-success/30"}>
                       {expired ? "Expired" : "Active"}
                     </Badge>
+                    <PtEnrollmentRowMenu
+                      enrollment={e}
+                      memberId={e.member_id}
+                      memberName={mem?.full_name ?? "—"}
+                      memberPhone={mem?.phone ?? null}
+                      invoiceNumber={e.invoice?.number}
+                    />
                   </div>
                 );
               })}
